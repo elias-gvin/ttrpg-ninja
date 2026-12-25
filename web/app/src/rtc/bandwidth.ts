@@ -23,7 +23,10 @@ export function allocate(demand: Demand[], budget: number, policy: Priority): nu
 }
 
 /** Back off after two bad samples, recover slowly after three good samples.
- * These are operating limits. They do not measure the speed of the uplink. */
+ * These are operating limits. They do not measure the speed of the uplink.
+ * The budget is shared by every viewer, so only trouble on most connections counts:
+ * that points at this device's uplink. One slow viewer is left to the browser, which
+ * already adapts each connection on its own. */
 export class UploadBudget {
   private bad = 0;
   private good = 0;
@@ -53,7 +56,8 @@ export class UploadBudget {
         });
         return strained;
       }));
-      if (results.some(r => r.status === 'fulfilled')) this.sample(results.some(r => r.status === 'fulfilled' && r.value));
+      const read = results.flatMap(r => r.status === 'fulfilled' ? [r.value] : []);
+      if (read.length) this.sample(read.filter(Boolean).length * 2 > read.length);
     } finally { this.sampling = false; }
   }
 }

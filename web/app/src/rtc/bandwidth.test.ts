@@ -22,3 +22,21 @@ it('ignores a single spike, backs off and gradually recovers', () => {
   for (let i=0;i<40;i++) u.sample(false);
   expect(u.current).toBe(1000);
 });
+
+it('one slow viewer does not shrink the budget everyone shares, a strained uplink does', async () => {
+  const viewer = (fractionLost: number, roundTripTime = 0.05) =>
+    ({ getStats: async () => [{ type: 'remote-inbound-rtp', fractionLost, roundTripTime }] }) as unknown as RTCPeerConnection;
+  const good = () => viewer(0);
+  const one = new UploadBudget(5000);
+  for (let i = 0; i < 40; i++) await one.observe([viewer(0.3), good(), good(), good(), good()]);
+  expect(one.current).toBe(5000);
+  const half = new UploadBudget(5000);
+  for (let i = 0; i < 40; i++) await half.observe([viewer(0.3), viewer(0, 0.6), good(), good()]);
+  expect(half.current).toBe(5000);
+  const uplink = new UploadBudget(5000);
+  for (let i = 0; i < 2; i++) await uplink.observe([viewer(0.3), viewer(0, 0.6), viewer(0.2), good(), good()]);
+  expect(uplink.current).toBe(3750);
+  const alone = new UploadBudget(5000);
+  for (let i = 0; i < 2; i++) await alone.observe([viewer(0.3)]);
+  expect(alone.current).toBe(3750);
+});
