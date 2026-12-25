@@ -218,7 +218,7 @@ export class Session {
     }
     if (!opts.gm && opts.gmId && opts.pin) {
       this.gmCheck = new GmCheck({ room: opts.room, gmId: opts.gmId, id: opts.id, pin: opts.pin }, {
-        send: (msg, uuid) => this.room.send(msg, uuid),
+        send: (msg, uuid) => this.room.trySend(msg, uuid),
         changed: () => this.gmChecked(),
       });
     }

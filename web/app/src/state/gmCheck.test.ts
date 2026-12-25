@@ -10,14 +10,18 @@ async function fixture() {
   const id = game.players[0].id;
   const asked: { nonce: string; uuid: string }[] = [];
   let changes = 0;
+  const channel = { open: true };
   const check = new GmCheck({ room: game.room, gmId: game.gmId, id, pin }, {
-    send: (msg, uuid) => { if (msg.t === 'challenge') asked.push({ nonce: msg.nonce, uuid }); },
+    send: (msg, uuid) => {
+      if (channel.open && msg.t === 'challenge') asked.push({ nonce: msg.nonce, uuid });
+      return channel.open;
+    },
     changed: () => { changes++; },
   });
   const answer = async (uuid: string, by = privateKey, room = game.room, asker = id, nonce = asked.at(-1)!.nonce) =>
     check.receive({ app: 'table', v: 0, from: game.gmId, t: 'gmProof', nonce: asked.at(-1)!.nonce,
       signature: await signGm(by, room, game.gmId, asker, nonce) } as GmProofMsg, uuid);
-  return { game, check, asked, answer, changes: () => changes };
+  return { game, check, asked, answer, channel, changes: () => changes };
 }
 
 it('accepts a connection only after it signed this page\'s nonce with the pinned key', async () => {
@@ -69,7 +73,9 @@ it('asks on every tick, since a question can be lost, and keeps a refusal visibl
   const stranger = (await prepareAccess({ ...newGame('Other'), players: [newPlayer('Bob')] })).access!.privateKey;
   await answer('one', stranger);
   expect(check.refused).toBe(true);
-  for (let i = 0; i < 4; i++) check.tick('one');
+  // Refused, the page asks less often, so the GM's page does not sign every two seconds for good.
+  for (let i = 0; i < 10; i++) check.tick('one');
+  expect(asked).toHaveLength(9);
   expect(check.refused).toBe(true);
   await answer('one');
   expect(check.trusts('one')).toBe(true);
@@ -77,14 +83,22 @@ it('asks on every tick, since a question can be lost, and keeps a refusal visibl
 });
 
 it('reports a page that holds the GM\'s ID and never answers', async () => {
-  const { check, answer, changes } = await fixture();
-  for (let i = 0; i < 14; i++) check.tick('one');
-  expect([check.refused, changes()]).toEqual([false, 0]);
+  const { check, asked, answer, channel, changes } = await fixture();
+  // Questions that no channel took do not count: the GM may still be connecting.
+  channel.open = false;
+  for (let i = 0; i < 40; i++) check.tick('one');
+  expect([check.refused, asked.length]).toEqual([false, 0]);
+  channel.open = true;
+  for (let i = 0; i < 15; i++) check.tick('one');
+  expect([check.refused, asked.length, changes()]).toEqual([false, 15, 0]);
   check.tick('one');
   expect([check.refused, changes()]).toEqual([true, 1]);
   expect(check.trusts('one')).toBe(false);
+  // A wrong answer on top changes nothing, so the page is not woken again.
+  const stranger = (await prepareAccess({ ...newGame('Other'), players: [newPlayer('Bob')] })).access!.privateKey;
+  await answer('one', stranger);
+  expect(changes()).toBe(1);
   // A real GM whose answers were slow is still accepted, and the notice goes.
-  check.tick('one');
   await answer('one');
-  expect([check.trusts('one'), check.refused]).toEqual([true, false]);
+  expect([check.trusts('one'), check.refused, changes()]).toEqual([true, false, 2]);
 });

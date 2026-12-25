@@ -2,13 +2,16 @@ import { randomId } from '../protocol/link';
 import { make, type AccessMsg, type GmProofMsg } from '../protocol/messages';
 import { verifyGm } from './access';
 
-/** Ticks of two seconds without an answer before the page says so: about half a minute. */
+/** Unanswered questions, one per two-second tick, before the page says so: half a minute. */
 const SILENT_ASKS = 15;
+/** After a refusal the page keeps asking, but slowly: the GM's page signs every answer. */
+const REFUSED_EVERY = 5;
 
 interface Options { room: string; gmId: string; id: string; pin: string }
 interface IO {
-  send(msg: AccessMsg, uuid: string): void;
-  /** The connection was accepted, or gave a wrong answer. */
+  /** True when a channel took the question. */
+  send(msg: AccessMsg, uuid: string): boolean;
+  /** `trusts` or `refused` now answers differently. */
   changed(): void;
 }
 
@@ -20,38 +23,40 @@ interface IO {
  */
 export class GmCheck {
   private trusted?: string;
-  private asked?: { uuid: string; nonce: string; times: number };
-  /**
-   * The connection under the GM's ID answered with another key, or did not answer for
-   * SILENT_ASKS questions. Either this link is out of date or that page is not the GM's.
-   */
-  refused = false;
+  /** `sent` counts questions a channel took, `ticks` the ticks since the first one. */
+  private asked?: { uuid: string; nonce: string; sent: number; ticks: number };
+  private _refused = false;
 
   constructor(private readonly opts: Options, private readonly io: IO) {}
 
   trusts(uuid: string): boolean { return this.trusted === uuid; }
+  /**
+   * The connection under the GM's ID answered with another key, or took SILENT_ASKS
+   * questions without an answer. Either this link is out of date or that page is not the GM's.
+   */
+  get refused(): boolean { return this._refused; }
+  private refuse(refused: boolean): void {
+    if (this._refused === refused) return;
+    this._refused = refused;
+    this.io.changed();
+  }
 
   /** Call on every tick with the connection that currently holds the GM's stream ID. */
   tick(uuid: string | undefined): void {
     if (uuid && uuid === this.trusted) return;
     this.trusted = undefined;
     if (this.asked?.uuid !== uuid) {
-      this.asked = uuid ? { uuid, nonce: randomId(24), times: 0 } : undefined;
-      if (this.refused) {
-        this.refused = false;
-        this.io.changed();
-      }
+      this.asked = uuid ? { uuid, nonce: randomId(24), sent: 0, ticks: 0 } : undefined;
+      this.refuse(false);
     }
     const asked = this.asked;
     if (!asked) return;
+    if (asked.sent >= SILENT_ASKS) this.refuse(true);
     // Asked on every tick: a question can go out before the data channel is open.
     // Like SeatPeers, a nonce is used for three ticks at most.
-    if (asked.times && asked.times % 3 === 0) asked.nonce = randomId(24);
-    this.io.send(make<AccessMsg>(this.opts.id, { t: 'challenge', nonce: asked.nonce }), asked.uuid);
-    if (++asked.times === SILENT_ASKS && !this.refused) {
-      this.refused = true;
-      this.io.changed();
-    }
+    if (asked.ticks++ % (this._refused ? REFUSED_EVERY : 1)) return;
+    if (asked.sent && asked.sent % 3 === 0) asked.nonce = randomId(24);
+    if (this.io.send(make<AccessMsg>(this.opts.id, { t: 'challenge', nonce: asked.nonce }), asked.uuid)) asked.sent++;
   }
 
   async receive(msg: GmProofMsg, uuid: string): Promise<void> {
@@ -60,11 +65,10 @@ export class GmCheck {
     if (!asked || asked.uuid !== uuid || asked.nonce !== msg.nonce || msg.from !== gmId) return;
     const genuine = await verifyGm(pin, room, gmId, id, asked.nonce, msg.signature);
     if (this.asked !== asked) return;
-    if (genuine) {
-      this.trusted = uuid;
-      this.asked = undefined;
-    }
-    this.refused = !genuine;
+    if (!genuine) return this.refuse(true);
+    this.trusted = uuid;
+    this.asked = undefined;
+    this._refused = false;
     this.io.changed();
   }
 }
