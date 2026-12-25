@@ -8,6 +8,8 @@ The [support backlog](wishes.md#documentation-and-support) includes the approved
 
 [Stabilization on develop](stabilization.ru.md) follows the [review of 25f4201](review-25f4201.ru.md). It covers board recovery, delivery to slow viewers, file restoration, protocol compatibility and the separation of call and chat logic. Check the [release guide](hosting.md) before assuming a change is on either public site.
 
+The [review of c906c03](review-c906c03.md) covers the whole repository. It keeps the first findings, the correction against the GM's recorded decisions and the fixes made on `fix/review-c906c03`.
+
 The [20 December playtest](feedback-2026-12-20.ru.md) records the bugs and the twelve changes sent for testing. Interface scaling **U24** is deferred. Full board co-editing **G24** is parked. Matching Excalidraw to the local app theme **U30** is approved for implementation. See [the register](wishes.md#playtest-on-20-december-2026).
 
 ## Where to look
