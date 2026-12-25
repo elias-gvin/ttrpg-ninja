@@ -2,6 +2,9 @@ import { randomId } from '../protocol/link';
 import { make, type AccessMsg, type GmProofMsg } from '../protocol/messages';
 import { verifyGm } from './access';
 
+/** Ticks of two seconds without an answer before the page says so: about half a minute. */
+const SILENT_ASKS = 15;
+
 interface Options { room: string; gmId: string; id: string; pin: string }
 interface IO {
   send(msg: AccessMsg, uuid: string): void;
@@ -17,9 +20,11 @@ interface IO {
  */
 export class GmCheck {
   private trusted?: string;
-  private asked?: { uuid: string; nonce: string; tick: number };
-  private ticks = 0;
-  /** The connection under the GM's ID answered with another key. A new link is needed. */
+  private asked?: { uuid: string; nonce: string; times: number };
+  /**
+   * The connection under the GM's ID answered with another key, or did not answer for
+   * SILENT_ASKS questions. Either this link is out of date or that page is not the GM's.
+   */
   refused = false;
 
   constructor(private readonly opts: Options, private readonly io: IO) {}
@@ -28,18 +33,25 @@ export class GmCheck {
 
   /** Call on every tick with the connection that currently holds the GM's stream ID. */
   tick(uuid: string | undefined): void {
-    this.ticks++;
     if (uuid && uuid === this.trusted) return;
     this.trusted = undefined;
-    if (this.asked?.uuid !== uuid && this.refused) {
-      this.refused = false;
+    if (this.asked?.uuid !== uuid) {
+      this.asked = uuid ? { uuid, nonce: randomId(24), times: 0 } : undefined;
+      if (this.refused) {
+        this.refused = false;
+        this.io.changed();
+      }
+    }
+    const asked = this.asked;
+    if (!asked) return;
+    // Asked on every tick: a question can go out before the data channel is open.
+    // Like SeatPeers, a nonce is used for three ticks at most.
+    if (asked.times && asked.times % 3 === 0) asked.nonce = randomId(24);
+    this.io.send(make<AccessMsg>(this.opts.id, { t: 'challenge', nonce: asked.nonce }), asked.uuid);
+    if (++asked.times === SILENT_ASKS && !this.refused) {
+      this.refused = true;
       this.io.changed();
     }
-    if (!uuid) return void (this.asked = undefined);
-    // Ask again now and then: the first question may have gone out before the channel opened.
-    if (this.asked?.uuid === uuid && this.ticks - this.asked.tick < 3) return;
-    this.asked = { uuid, nonce: randomId(24), tick: this.ticks };
-    this.io.send(make<AccessMsg>(this.opts.id, { t: 'challenge', nonce: this.asked.nonce }), uuid);
   }
 
   async receive(msg: GmProofMsg, uuid: string): Promise<void> {

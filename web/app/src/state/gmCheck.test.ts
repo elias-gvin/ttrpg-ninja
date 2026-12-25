@@ -59,10 +59,12 @@ it('refuses another key and answers made for another page, room or question', as
   }
 });
 
-it('asks again when the first question may have been lost, and keeps a refusal visible meanwhile', async () => {
+it('asks on every tick, since a question can be lost, and keeps a refusal visible meanwhile', async () => {
   const { check, asked, answer } = await fixture();
   for (let i = 0; i < 7; i++) check.tick('one');
-  expect(asked).toHaveLength(3);
+  expect(asked).toHaveLength(7);
+  // One nonce serves three ticks, so a slow answer to an earlier question still counts.
+  expect(asked.map(a => a.nonce === asked[0].nonce)).toEqual([true, true, true, false, false, false, false]);
   expect(new Set(asked.map(a => a.nonce)).size).toBe(3);
   const stranger = (await prepareAccess({ ...newGame('Other'), players: [newPlayer('Bob')] })).access!.privateKey;
   await answer('one', stranger);
@@ -72,4 +74,17 @@ it('asks again when the first question may have been lost, and keeps a refusal v
   await answer('one');
   expect(check.trusts('one')).toBe(true);
   expect(check.refused).toBe(false);
+});
+
+it('reports a page that holds the GM\'s ID and never answers', async () => {
+  const { check, answer, changes } = await fixture();
+  for (let i = 0; i < 14; i++) check.tick('one');
+  expect([check.refused, changes()]).toEqual([false, 0]);
+  check.tick('one');
+  expect([check.refused, changes()]).toEqual([true, 1]);
+  expect(check.trusts('one')).toBe(false);
+  // A real GM whose answers were slow is still accepted, and the notice goes.
+  check.tick('one');
+  await answer('one');
+  expect([check.trusts('one'), check.refused]).toEqual([true, false]);
 });

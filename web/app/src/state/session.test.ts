@@ -2374,6 +2374,8 @@ describe('one table across sessions', () => {
     a.say({ kind: 'text', text: 'for the GM only' }, game.gmId);
     expect(new Set(got.map(m => m.t))).toEqual(new Set(['challenge']));
     expect([a.gmPresent, a.startedAt, a.gmName, a.gmRefused]).toEqual([false, null, 'GM', false]);
+    // The page is at the table without the GM, and does not show the impostor as the GM.
+    expect([a.phase, a.visible().map(p => p.id)]).toEqual(['in', []]);
 
     // An answer with another key is reported, and still earns nothing.
     const other = (await prepareAccess({ ...newGame('Other'), players: [newPlayer('Eve')] })).access!.privateKey;
@@ -2394,6 +2396,7 @@ describe('one table across sessions', () => {
     tick(a);
     await settle();
     expect([a.gmPresent, a.phase, a.canAskGm]).toEqual([true, 'in', true]);
+    expect(a.visible().map(p => p.id)).toEqual([game.gmId]);
     expect(gm.roster.has(game.players[0].id)).toBe(true);
   });
 

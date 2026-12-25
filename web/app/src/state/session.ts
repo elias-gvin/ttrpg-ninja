@@ -355,9 +355,16 @@ export class Session {
 
   get isGm(): boolean { return !!this.opts.gm; }
   get gmId(): string | undefined { return this.opts.gm ? this.opts.id : this.opts.gmId; }
-  /** True when the GM's page is connected (always, on the GM's own page). */
-  get gmPresent(): boolean { return this.isGm || (!!this.gmUuid && this.connected(this.opts.gmId!)); }
-  /** The connection under the GM's stream ID answered with another key than this link pins. */
+  /**
+   * True when the GM's page is connected (always, on the GM's own page). For a personal
+   * link that means connected and proved to be the GM's, see gmUuid.
+   */
+  get gmPresent(): boolean {
+    if (this.isGm) return true;
+    const id = this.opts.gmId;
+    return !!id && this.connected(id) && (!this.gmCheck || !!this.gmUuid);
+  }
+  /** The page under the GM's stream ID gave another key than this link pins, or no answer. */
   get gmRefused(): boolean { return !!this.gmCheck?.refused; }
 
   /** The connection that holds the GM's stream ID, whoever is behind it. */
@@ -376,9 +383,14 @@ export class Session {
 
   /** The GM's key was just proved on a connection, or refused: act now, not on the next tick. */
   private gmChecked(): void {
-    if (this.gmPresent && (this.phase === 'waiting' || (this.phase === 'in' && !this.admittedByGm))) this.sayHello();
+    this.greetGm();
     this.syncScreen();
     this.emit();
+  }
+
+  /** Say hello while the GM is here and has not admitted this page, or to check a temporary link again. */
+  private greetGm(again = false): void {
+    if (this.gmPresent && (this.phase === 'waiting' || (this.phase === 'in' && (!this.admittedByGm || again)))) this.sayHello();
   }
 
   private connected(id: string): boolean {
@@ -398,8 +410,11 @@ export class Session {
     if (this.phase !== 'in') return [];
     const out: Peer[] = [];
     for (const p of peers) {
-      if (p.id === this.gmId) out.push({ ...p, name: this.gmName, stream:this.room.relay?.stream(p.stream) ?? p.stream });
-      else {
+      if (p.id === this.gmId) {
+        // A page that holds the GM's ID without having proved the GM's key is not shown as the GM.
+        if (this.gmCheck && p.uuid !== this.gmUuid) continue;
+        out.push({ ...p, name: this.gmName, stream:this.room.relay?.stream(p.stream) ?? p.stream });
+      } else {
         const entry = this.roster.get(p.id);
         if (entry?.role === 'player') out.push({ ...p, name: entry.name });
       }
@@ -1943,8 +1958,7 @@ export class Session {
       return;
     }
     // Periodic temporary-link checks also recover from a missed End packet.
-    const recheckTemporary = !this.isPermanentPlayer && this.ticks % 5 === 0;
-    if (this.gmPresent && (this.phase === 'waiting' || (this.phase === 'in' && (!this.admittedByGm || recheckTemporary)))) this.sayHello();
+    this.greetGm(!this.isPermanentPlayer && this.ticks % 5 === 0);
     if (this.phase === 'in') {
       const regular = this.isPermanentPlayer || [...this.roster.values()].some(e =>
         e.role === 'player' && !e.guest && this.connected(e.id));
