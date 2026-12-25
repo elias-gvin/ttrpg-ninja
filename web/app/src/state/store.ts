@@ -212,8 +212,15 @@ export class Store {
     return run;
   }
 
-  private guard(): void {
+  /** Games saved by a newer app, as listGames found them. They are shown, never changed. */
+  private readonly newer = new Set<string>();
+  private frozen(gameId?: string): boolean {
+    return this.readOnly || (gameId !== undefined && this.newer.has(gameId));
+  }
+  /** Every write to the folder passes here first, so older code cannot damage a newer layout. */
+  private guard(gameId?: string): void {
     if (this.readOnly) throw new Error('This folder was written by a newer version of the app and is read-only here.');
+    if (this.frozen(gameId)) throw new Error('This game needs a newer app.');
   }
 
   private async saveTable(change: Partial<TableFile>): Promise<void> {
@@ -243,7 +250,8 @@ export class Store {
       const game = await readJson<Game>(entry as Dir, 'game.json').catch(() => null);
       if (game && typeof game.id === 'string' && Array.isArray(game.players)) {
         const current = normalize(game);
-        if (this.readOnly || game.formatVersion > FORMAT_VERSION) {
+        if (game.formatVersion > FORMAT_VERSION) this.newer.add(game.id);
+        if (this.frozen(game.id)) {
           games.push(current);
           continue;
         }
@@ -259,8 +267,8 @@ export class Store {
   }
 
   private async persist(game: Game, write: boolean): Promise<Game> {
-    this.guard();
-    if (game.formatVersion > FORMAT_VERSION) throw new Error('This game needs a newer app.');
+    if (game.formatVersion > FORMAT_VERSION) this.newer.add(game.id);
+    this.guard(game.id);
     return this.inTurn(async () => {
       const access = this.authorities.get(game.id) ?? game.access;
       const prepared = await prepareAccess({ ...game, access });
@@ -279,7 +287,7 @@ export class Store {
    * Why not erase (PRD §5.10): disk space is cheap, a lost campaign is not.
    */
   async removeGame(id: string, now = new Date()): Promise<void> {
-    this.guard();
+    this.guard(id);
     await this.inTurn(async () => {
       const games = await this.root.getDirectoryHandle('games');
       const from = await games.getDirectoryHandle(id);
@@ -313,7 +321,7 @@ export class Store {
    * is already there, and a crash loses at most the last moment.
    */
   log(gameId: string, file: string, event: object): void {
-    if (this.readOnly) return;
+    if (this.frozen(gameId)) return;
     const key = `${gameId}/${file}`;
     const lines = this.pending.get(key) ?? [];
     lines.push(JSON.stringify({ at: new Date().toISOString(), ...event }));
@@ -355,7 +363,7 @@ export class Store {
 
   /** Keeps a picture from the chat as a plain file next to the logs (DEV-PLAN, M4). */
   async saveMedia(gameId: string, file: string, blob: Blob): Promise<void> {
-    if (this.readOnly) return;
+    this.guard(gameId);
     await this.inTurn(async () => {
       const games = await this.root.getDirectoryHandle('games');
       const dir = await (await games.getDirectoryHandle(gameId)).getDirectoryHandle('media', { create: true });
@@ -383,7 +391,7 @@ export class Store {
    * players, not a record of the session.
    */
   async saveBoard(gameId: string, text: string): Promise<void> {
-    if (this.readOnly) return;
+    this.guard(gameId);
     await this.inTurn(async () => {
       const dir = await (await this.root.getDirectoryHandle('games')).getDirectoryHandle(gameId);
       const w = await (await dir.getFileHandle(BOARD_FILE, { create: true })).createWritable();
@@ -398,7 +406,7 @@ export class Store {
    * Returns the name of the copy.
    */
   async setAsideBoard(gameId: string, text: string, reason = 'unreadable'): Promise<string> {
-    if (this.readOnly) throw new Error('the folder is read-only');
+    this.guard(gameId);
     const name = `board.${reason}-${new Date().toISOString().slice(0, 23).replace(/:/g, '-')}.excalidraw`;
     await this.inTurn(async () => {
       const dir = await (await this.root.getDirectoryHandle('games')).getDirectoryHandle(gameId);
@@ -485,7 +493,7 @@ export class Store {
   }
 
   async writeFile(gameId: string, person: string, name: string, blob: Blob): Promise<FileEntry> {
-    this.guard();
+    this.guard(gameId);
     if (!validName(name)) throw new Error('not a file name');
     return this.inTurn(async () => {
       const dir = (await this.filesDir(gameId, person, true))!;
@@ -504,7 +512,7 @@ export class Store {
    * through a temporary name, because on Windows and macOS both names are one file.
    */
   async renameFile(gameId: string, person: string, from: string, to: string): Promise<FileEntry> {
-    this.guard();
+    this.guard(gameId);
     if (!validName(from) || !validName(to)) throw new Error('not a file name');
     return this.inTurn(async () => {
       const dir = (await this.filesDir(gameId, person, true))!;
@@ -538,7 +546,7 @@ export class Store {
    * bin has no limit: only the GM fills it, and a deleted music file can be large.
    */
   async removeFile(gameId: string, person: string, name: string): Promise<void> {
-    this.guard();
+    this.guard(gameId);
     if (!validName(name)) throw new Error('not a file name');
     await this.inTurn(async () => {
       const dir = (await this.filesDir(gameId, person, true))!;
@@ -563,7 +571,7 @@ export class Store {
         if (p !== GM_FILES) throw new Error('History belongs to the local owner.');
         const dir = await this.filesDir(gameId, p, false);
         if (!dir) throw new Error('Missing folder.');
-        return new NoteVersions(dir, name);
+        return new NoteVersions(dir, name, this.frozen(gameId));
       },
       list: (p) => this.listFiles(gameId, p),
       read: (p, n) => this.readFile(gameId, p, n),

@@ -13,7 +13,8 @@ export interface NoteVersion {
 /** Bounded history in a reserved subdirectory of the active local folder.
  * No document text, folder handles or history IDs go over the wire. */
 export class NoteVersions {
-  constructor(private root: FileSystemDirectoryHandle, private name: string) {
+  /** A frozen history can be listed and read. It takes no new snapshot and drops no old one. */
+  constructor(private root: FileSystemDirectoryHandle, private name: string, private frozen = false) {
     if (!validName(name) || kindOf(name) !== 'note') throw new Error('Invalid note name.');
   }
 
@@ -44,6 +45,7 @@ export class NoteVersions {
   }
 
   async keep(original: Blob, force: boolean, now = Date.now()): Promise<void> {
+    if (this.frozen) throw new Error('This note history is read-only here.');
     if (!original.size || original.size > MAX_NOTE_BYTES) return;
     const versions = await this.list();
     if (!force && versions.length && now - versions[0].at < INTERVAL) return;

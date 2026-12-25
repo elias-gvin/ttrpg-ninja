@@ -59,3 +59,60 @@ describe('storage failures', () => {
     expect(disk.trim().split('\n').map(line => JSON.parse(line).type)).toEqual(['start', 'end']);
   });
 });
+
+describe('folders and games saved by a newer app', () => {
+  /** One folder that answers for every level and counts what would reach the disk. */
+  function folder(game: object) {
+    const disk = { writes: 0, removed: 0 };
+    const dir = {
+      kind: 'directory',
+      getDirectoryHandle: async () => dir,
+      removeEntry: async () => { disk.removed++; },
+      getFileHandle: async (name: string) => ({
+        kind: 'file',
+        getFile: async () => new File([name === 'game.json' ? JSON.stringify(game) : 'old text'], name),
+        createWritable: async () => { disk.writes++; return { write: async () => {}, close: async () => {}, abort: async () => {} }; },
+      }),
+      async *[Symbol.asyncIterator]() { yield ['g', dir]; },
+    };
+    return { dir, disk };
+  }
+  const game = (formatVersion: number) => ({ id: 'g', name: 'Game', room: 'r', password: 'p', gmId: 'gm_1', players: [], createdAt: '2026-12-25', formatVersion });
+
+  async function writers(store: Store) {
+    const files = store.filesOf('g');
+    const history = await files.versions!('gm', 'note.md');
+    return [
+      () => history.keep(new Blob(['previous']), true),
+      () => files.write('gm', 'note.md', new Blob(['new'])),
+      () => files.rename('gm', 'note.md', 'other.md'),
+      () => files.remove('gm', 'note.md'),
+      () => store.saveBoard('g', '{}'),
+      () => store.setAsideBoard('g', '{}'),
+      () => store.saveMedia('g', 'a.webp', new Blob(['x'])),
+      () => store.removeGame('g'),
+    ];
+  }
+
+  it('writes nothing into a read-only folder, including note history and logs', async () => {
+    const { dir, disk } = folder(game(1));
+    const store: Store = Reflect.construct(Store, [dir, { formatVersion: 99 }, true]);
+    for (const write of await writers(store)) await expect(write()).rejects.toThrow();
+    store.log('g', 'log.jsonl', { type: 'x' });
+    await store.flushLogs();
+    expect(disk).toEqual({ writes: 0, removed: 0 });
+  });
+
+  it('applies the same rule to one newer game in a current folder', async () => {
+    const { dir, disk } = folder(game(99));
+    const store: Store = Reflect.construct(Store, [dir, { formatVersion: 1 }, false]);
+    await expect(store.listGames()).resolves.toHaveLength(1);
+    for (const write of await writers(store)) await expect(write()).rejects.toThrow();
+    store.log('g', 'log.jsonl', { type: 'x' });
+    await store.flushLogs();
+    expect(disk).toEqual({ writes: 0, removed: 0 });
+    // Another game in the same folder is still writable.
+    await store.saveBoard('other', '{}');
+    expect(disk.writes).toBe(1);
+  });
+});

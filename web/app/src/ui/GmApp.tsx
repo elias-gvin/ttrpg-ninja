@@ -180,13 +180,13 @@ export function GmApp() {
     saveMedia: async (file, blob) => {
       // Throws when nothing was written: the session then keeps the bytes in memory
       // instead of counting on reading them back from the folder.
-      if (!live || !store || store.readOnly) throw new Error('not saved');
+      if (!live || !store) throw new Error('not saved');
       await store.saveMedia(live.gameId, file, blob);
     },
     loadMedia: async (file) => (live && store ? store.loadMedia(live.gameId, file) : null),
     // The board (N10) is saved whatever the log switch says: it is game content, not the session log.
     saveBoard: async (text) => {
-      if (!live || !store || store.readOnly) throw new Error('not saved');
+      if (!live || !store) throw new Error('not saved');
       await store.saveBoard(live.gameId, text);
     },
     loadBoard: async () => (live && store ? store.loadBoard(live.gameId) : null),
