@@ -39,4 +39,12 @@ it('one slow viewer does not shrink the budget everyone shares, a strained uplin
   const alone = new UploadBudget(5000);
   for (let i = 0; i < 2; i++) await alone.observe([viewer(0.3)]);
   expect(alone.current).toBe(3750);
+  // Connections that carry no media (a data-only recorder page, a link still opening) do not vote.
+  const silent = () => ({ getStats: async () => [{ type: 'candidate-pair' }] }) as unknown as RTCPeerConnection;
+  const mixed = new UploadBudget(5000);
+  for (let i = 0; i < 2; i++) await mixed.observe([viewer(0.3), viewer(0.2), silent(), silent(), silent()]);
+  expect(mixed.current).toBe(3750);
+  const unknown = new UploadBudget(3000);
+  for (let i = 0; i < 40; i++) await unknown.observe([silent(), silent()]);
+  expect(unknown.current).toBe(3000);
 });

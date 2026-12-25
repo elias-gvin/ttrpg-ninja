@@ -49,15 +49,15 @@ export class UploadBudget {
     if (this.sampling || !pcs.length) return;
     this.sampling = true;
     try {
-      const results = await Promise.allSettled(pcs.map(async pc => {
-        let strained = false;
+      // A connection that carries no media to a viewer has no receiver report and no vote.
+      const votes = (await Promise.allSettled(pcs.map(async pc => {
+        let strained: boolean | undefined;
         (await pc.getStats()).forEach(s => {
-          if (s.type === 'remote-inbound-rtp' && (s.fractionLost > 0.05 || s.roundTripTime > 0.45)) strained = true;
+          if (s.type === 'remote-inbound-rtp') strained ||= s.fractionLost > 0.05 || s.roundTripTime > 0.45;
         });
         return strained;
-      }));
-      const read = results.flatMap(r => r.status === 'fulfilled' ? [r.value] : []);
-      if (read.length) this.sample(read.filter(Boolean).length * 2 > read.length);
+      }))).flatMap(r => r.status === 'fulfilled' && r.value !== undefined ? [r.value] : []);
+      if (votes.length) this.sample(votes.filter(Boolean).length * 2 > votes.length);
     } finally { this.sampling = false; }
   }
 }
