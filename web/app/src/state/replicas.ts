@@ -44,7 +44,8 @@ interface IO {
   changed(): void;
 }
 const QUOTA = 100_000_000;
-type Peer = { files: Version[]; at: number; pending?: Version; since?: number };
+/** `pending` is the one file on its way to this peer, with the token of its offer. */
+type Peer = { files: Version[]; at: number; pending?: { file: Version; token: string } };
 interface Flags { mine: boolean; host: boolean; last?: number }
 type SyncRole = 'gm' | 'player';
 
@@ -186,7 +187,8 @@ export class Replicas {
     const online = this.io.peers();
     for (const [id, peer] of this.peers) {
       if (!online.includes(id) || now - peer.at > 35_000) this.peers.delete(id);
-      else if (peer.since && now - peer.since > 60_000) peer.pending = undefined;
+      // A slow peer keeps its offer alive by asking for blocks. Offer again only once it stopped.
+      else if (peer.pending && !this.transfers.offered(peer.pending.token)) peer.pending = undefined;
     }
     this.status = this.peers.size ? 'Checking copies…' : 'No backup peers available. Files are local only.';
     for (const id of online) this.io.send(id, { op: 'probe' });
@@ -208,10 +210,9 @@ export class Replicas {
         if (other && await this.bases.get(this.base(id, file)) !== other.hash) { conflicts++; continue; }
         const blob = await this.io.read(file.name);
         if (await digest(blob) !== file.hash || this.peers.get(id) !== peer || !this.active || !this.flags.mine) return;
-        peer.pending = file;
-        peer.since = Date.now();
+        peer.pending = { file, token: this.transfers.offer(id, blob) };
         this.status = 'Sending ' + file.name + '…';
-        this.io.send(id, { op: 'put', token: this.transfers.offer(id, blob), file, base: other?.hash });
+        this.io.send(id, { op: 'put', token: peer.pending.token, file, base: other?.hash });
         return;
       }
       if (this.peers.get(id) !== peer) return;
@@ -280,7 +281,8 @@ export class Replicas {
       const peer = this.peers.get(id) ?? { files: [], at: 0 };
       peer.files = m.files;
       peer.at = Date.now();
-      if (peer.pending && m.files.some(f => f.name === peer.pending!.name && f.hash === peer.pending!.hash)) peer.pending = undefined;
+      const sent = peer.pending?.file;
+      if (sent && m.files.some(f => f.name === sent.name && f.hash === sent.hash)) peer.pending = undefined;
       this.peers.set(id, peer);
       return this.push(id, peer);
     }
@@ -289,7 +291,7 @@ export class Replicas {
       peer.pending = undefined;
       this.fail(new Error('A peer could not store the file. Check space or conflicting versions.'));
     }
-    if (m.op === 'saved' && peer?.pending?.name === m.file.name && peer?.pending.hash === m.file.hash) {
+    if (m.op === 'saved' && peer?.pending?.file.name === m.file.name && peer.pending.file.hash === m.file.hash) {
       peer.files = peer.files.filter(f => f.name !== m.file.name).concat(m.file);
       peer.pending = undefined;
       await this.bases.put(this.base(id, m.file), m.file.hash);
@@ -304,6 +306,8 @@ export class Replicas {
       const blob = await this.transfers.fetch(id, m.token, job.file.bytes, job.file.hash);
       if (!current() || this.requested !== job || !this.io.ready()) return;
       const name = await this.io.save(job.file.name, blob);
+      // The peer's version is now kept here too, so the next push may replace it there.
+      await this.bases.put(this.base(id, job.file), job.file.hash);
       if (this.requested !== job) return;
       this.status = 'Restored ' + name;
       this.scanAt = 0;

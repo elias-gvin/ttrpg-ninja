@@ -160,3 +160,86 @@ it('bounds a missing answer, ignores stale replies and retries stalled blocks be
   expect(save).not.toHaveBeenCalled();
   sync.stop();
 });
+
+/** An owner with one local note and one backup peer whose answers the test writes by hand. */
+function ownerFixture(text: string) {
+  vi.stubGlobal('localStorage', { getItem: () => null, setItem() {} });
+  const sent: SyncBody[] = [];
+  const save = vi.fn(async () => 'Notes (restored).md');
+  const sync = new Replicas('owner', 'player', false, {
+    peers: () => ['bob'], ready: () => true, savingData: () => false, changed() {},
+    list: async () => [{ name: 'Notes.md', at: 2, bytes: text.length }], read: async () => new Blob([text]), save,
+    send: (_, msg) => !!sent.push(msg),
+  });
+  const puts = () => sent.filter(m => m.op === 'put') as Extract<SyncBody, { op: 'put' }>[];
+  return { sync, sent, save, puts };
+}
+
+it('a restored conflict is settled: the next push replaces the copy the peer holds', async () => {
+  const { sync, sent, save, puts } = ownerFixture('new');
+  const old = new Blob(['old']);
+  const theirs = { name: 'Notes.md', at: 1, bytes: old.size, hash: await digest(old) };
+  const host = new Transfers((_, block) => { sync.receive('bob', block); return true; });
+  try {
+    sync.tick();
+    await vi.waitFor(() => expect(sent).toContainEqual({ op: 'probe' }));
+    sync.receive('bob', { op: 'index', files: [theirs] });
+    await vi.waitFor(() => expect(sync.status).toContain('Different copies'));
+    expect(puts()).toEqual([]);
+
+    sync.restore('bob', theirs);
+    const request = sent.find(m => m.op === 'request') as Extract<SyncBody, { op: 'request' }>;
+    sync.receive('bob', { ...request, op: 'restore', token: host.offer('owner', old) });
+    await vi.waitFor(async () => {
+      const read = sent.find(m => m.op === 'read');
+      if (read) { sent.splice(sent.indexOf(read), 1); await host.receive('owner', read as Block); }
+      expect(save).toHaveBeenCalledOnce();
+      expect(sync.busy).toBe(false);
+    });
+
+    sync.receive('bob', { op: 'index', files: [theirs] });
+    await vi.waitFor(() => expect(puts()).toHaveLength(1));
+    expect(puts()[0]).toMatchObject({ file: { name: 'Notes.md', hash: await digest(new Blob(['new'])) }, base: theirs.hash });
+  } finally { sync.stop(); }
+});
+
+it('does not offer a file again while a slow peer is still reading it', async () => {
+  const { sync, sent, puts } = ownerFixture('x'.repeat(40_000));
+  let now = Date.now();
+  const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+  try {
+    sync.tick(now);
+    await vi.waitFor(() => expect(sent).toContainEqual({ op: 'probe' }));
+    sync.receive('bob', { op: 'index', files: [] });
+    await vi.waitFor(() => expect(puts()).toHaveLength(1));
+    const { token } = puts()[0];
+    // The peer needs four minutes and asks for a block every 20 seconds.
+    for (let i = 0; i < 12; i++) {
+      now += 20_000;
+      sync.receive('bob', { op: 'read', token, i: 0 });
+      sync.tick(now);
+      await vi.waitFor(() => expect(sent.filter(m => m.op === 'probe').length).toBeGreaterThan(i + 1));
+      sync.receive('bob', { op: 'index', files: [] });
+      await new Promise(resolve => setTimeout(resolve, 5));
+    }
+    expect(puts()).toHaveLength(1);
+    expect(sync.error).toBe('');
+    // Once the peer has gone quiet for a minute, the file is offered again.
+    now += 61_000;
+    sync.tick(now);
+    await vi.waitFor(() => expect(sent.filter(m => m.op === 'probe').length).toBeGreaterThan(13));
+    sync.receive('bob', { op: 'index', files: [] });
+    await vi.waitFor(() => expect(puts()).toHaveLength(2));
+  } finally { clock.mockRestore(); sync.stop(); }
+});
+
+it('keeps two transfers with one peer apart', async () => {
+  const blocks: Block[] = [];
+  const a = new Transfers((_, block) => !!blocks.push(block));
+  const first = a.offer('bob', new Blob(['one']));
+  const second = a.offer('bob', new Blob(['two']));
+  await a.receive('bob', { op: 'read', token: first, i: 0 });
+  await a.receive('bob', { op: 'read', token: second, i: 0 });
+  await a.receive('ann', { op: 'read', token: second, i: 0 });
+  expect(blocks.map(b => b.op === 'data' && atob(b.data))).toEqual(['one', 'two']);
+});
