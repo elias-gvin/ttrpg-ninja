@@ -405,6 +405,16 @@ export class Room {
 
   // --- screen share ---
 
+  /**
+   * A screen or music picker can be answered after this page left the room, for example
+   * when the seat moved to another tab. Nothing is published then and the capture ends.
+   */
+  private endedAfterLeaving(stream: MediaStream): boolean {
+    if (this.status !== 'left') return false;
+    for (const t of stream.getTracks()) t.stop();
+    return true;
+  }
+
   /** The stream ID a person's screen share goes out under. */
   static screenId(personId: string): string {
     return `${personId}_screen`;
@@ -412,6 +422,7 @@ export class Room {
 
   /** Send a screen (or tab, or window) to the room as a second stream of this page. */
   async shareScreen(stream: MediaStream): Promise<void> {
+    if (this.endedAfterLeaving(stream)) throw new Error('This page has left the table.');
     await this.stopScreen();
     const sdk = new VDONinjaSDK({ password: this.opts.password || undefined, salt: 'vdo.ninja' });
     this.screenSdk = sdk;
@@ -490,6 +501,7 @@ export class Room {
    * when the music stops.
    */
   async shareMusic(stream: MediaStream): Promise<void> {
+    if (this.endedAfterLeaving(stream)) throw new MusicCancelled();
     await this.stopMusic();
     const sdk = new VDONinjaSDK({ password: this.opts.password || undefined, salt: 'vdo.ninja' });
     stereoAnswers(sdk);

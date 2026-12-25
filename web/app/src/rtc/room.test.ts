@@ -283,3 +283,18 @@ it('hands a seat between two rooms using a separate data-only viewer, then publi
     await phone.leave();
   }
 });
+
+it('publishes no screen or music from a picker answered after the page left the table', async () => {
+  const room = new Room({ ...opts, waitForSession: false });
+  await room.join(stream(), { mic: true, cam: false });
+  await room.leave();
+  const published = mock.published;
+  for (const share of [(s: MediaStream) => room.shareScreen(s), (s: MediaStream) => room.shareMusic(s)]) {
+    const late = stream();
+    await expect(share(late)).rejects.toThrow();
+    expect(late.getTracks().every(t => vi.mocked(t.stop).mock.calls.length === 1)).toBe(true);
+  }
+  expect(mock.published).toBe(published);
+  expect(room.localScreen).toBeNull();
+  expect(room.localMusic).toBeNull();
+});
