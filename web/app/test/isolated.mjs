@@ -570,6 +570,26 @@ try {
   await blocked.waitForSelector('.table .topbar', { timeout: 15_000 });
   assert.deepEqual(blockedErrors, []);
   console.log('A browser with blocked storage still joins the table.');
+
+  // A chat picture is drawn again before it is sent, so nothing else in the file travels.
+  const sent = await blocked.evaluate(async () => {
+    const { preparePicture } = await import('/src/ui/picture.ts');
+    const canvas = Object.assign(document.createElement('canvas'), { width: 40, height: 30 });
+    const kinds = {};
+    for (const type of ['image/png', 'image/jpeg', 'image/webp']) {
+      const drawn = await new Promise(resolve => canvas.toBlob(resolve, type));
+      // Decoders ignore bytes after the picture, as they ignore camera data inside it.
+      const picture = await preparePicture(new File([drawn, 'TAKEN-AT-HOME'], 'small', { type }));
+      kinds[type] = [picture.image.type, (await picture.blob.text()).includes('TAKEN-AT-HOME'), picture.image.w, picture.image.h];
+    }
+    return kinds;
+  });
+  assert.deepEqual(sent, {
+    'image/png': ['image/png', false, 40, 30],
+    'image/jpeg': ['image/webp', false, 40, 30],
+    'image/webp': ['image/webp', false, 40, 30],
+  });
+  console.log('Chat pictures are re-saved: a small PNG stays a PNG, and no extra bytes of the file are sent.');
 } finally {
   await browser?.close();
   await server.close();

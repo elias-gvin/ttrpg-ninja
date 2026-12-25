@@ -1,9 +1,9 @@
 // Getting a picture ready for the chat, in the sender's browser.
 //
-// A still picture is scaled down and re-saved, because it travels peer to peer in small
-// pieces and every viewer downloads it. Re-saving also drops what a camera wrote into the file,
-// such as the place and time. A GIF goes as it is (re-saving would lose the
-// animation), up to a size limit. The message itself carries only a small preview.
+// A still picture is scaled down and drawn again, because it travels peer to peer in small
+// pieces and every viewer downloads it. Drawing it again also drops what a camera or an
+// editor wrote into the file, such as the place and time. A GIF goes as it is (it would
+// lose the animation), up to a size limit. The message itself carries only a small preview.
 
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, type ChatImage } from '../state/chat';
 
@@ -58,9 +58,10 @@ export async function preparePicture(file: Blob): Promise<Picture> {
       const webp = await toBlob(canvas, 'image/webp', 0.85);
       const made = webp && webp.type === 'image/webp' ? webp : await toBlob(canvas, 'image/jpeg', 0.85);
       if (!made) throw new Error('This picture could not be prepared.');
-      // Always the re-saved picture, even when the original is smaller: the original file
-      // can say where and when it was taken.
-      blob = made;
+      // A compact PNG (a screenshot, a drawing) stays a PNG: sharp, transparent and smaller.
+      // It is drawn again too, never the original file, which can say where and when it was made.
+      const png = file.type === 'image/png' ? await toBlob(canvas, 'image/png', 1) : null;
+      blob = png && png.size <= made.size ? png : made;
       if (blob.size > MAX_IMAGE_BYTES) throw new Error('This picture is too large to send.');
     }
     return { blob, image: { type: blob.type, w, h, bytes: blob.size, thumb } };
