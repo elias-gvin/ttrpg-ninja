@@ -1,7 +1,8 @@
 // Getting a picture ready for the chat, in the sender's browser.
 //
 // A still picture is scaled down and re-saved, because it travels peer to peer in small
-// pieces and every viewer downloads it. Re-saving also drops what a camera wrote into the file. A GIF goes as it is (re-saving would lose the
+// pieces and every viewer downloads it. Re-saving also drops what a camera wrote into the file,
+// such as the place and time. A GIF goes as it is (re-saving would lose the
 // animation), up to a size limit. The message itself carries only a small preview.
 
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, type ChatImage } from '../state/chat';
@@ -25,13 +26,6 @@ function draw(source: ImageBitmap, longSide: number): HTMLCanvasElement {
   canvas.getContext('2d')!.drawImage(source, 0, 0, canvas.width, canvas.height);
   return canvas;
 }
-
-/**
- * A small PNG that is already compact goes as it is. A photo (JPEG, WebP) is always
- * saved again: the original file can say where and when it was taken.
- */
-export const sendsOriginal = (type: string, bytes: number, savedBytes: number, longSide: number) =>
-  type === 'image/png' && bytes <= savedBytes && longSide <= LONG_SIDE;
 
 const mb = (bytes: number) => (bytes / 1_000_000).toFixed(1).replace(/\.0$/, '');
 
@@ -64,7 +58,9 @@ export async function preparePicture(file: Blob): Promise<Picture> {
       const webp = await toBlob(canvas, 'image/webp', 0.85);
       const made = webp && webp.type === 'image/webp' ? webp : await toBlob(canvas, 'image/jpeg', 0.85);
       if (!made) throw new Error('This picture could not be prepared.');
-      blob = sendsOriginal(file.type, file.size, made.size, Math.max(bitmap.width, bitmap.height)) ? file : made;
+      // Always the re-saved picture, even when the original is smaller: the original file
+      // can say where and when it was taken.
+      blob = made;
       if (blob.size > MAX_IMAGE_BYTES) throw new Error('This picture is too large to send.');
     }
     return { blob, image: { type: blob.type, w, h, bytes: blob.size, thumb } };
