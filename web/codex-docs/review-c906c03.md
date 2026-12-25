@@ -121,4 +121,62 @@ Targeted fixes, no rework. The design matches what the GM decided. The claim tha
 
 ## Part 3. What the branch changed
 
-Filled in at the end of the work on `fix/review-c906c03`.
+The branch `fix/review-c906c03` starts at `c906c03`. Nothing was pushed, merged or deployed. Each fix is its own commit, so any one can be dropped.
+
+### Fixed
+
+| Finding | What changed | Proof |
+|---|---|---|
+| 6. Writes into a newer-format folder | One rule in [`store.ts`](../app/src/state/store.ts): `frozen(gameId)` answers for the folder and for one game, and `guard` stands in front of every method that writes. Note history, board, media, files, the folder dialog and game removal all pass it. The log is skipped. A game saved by a newer app is shown, not played: the settings page shows the notice and offers no table, and `GmApp.tsx` refuses to open or resume one. Two copies of the old check in `GmApp.tsx` are gone. | Unit tests with a folder that counts writes and new folders. A step at the end of `test/idle-gm.mjs`. |
+| 5. Permanent sync conflict, looping pushes | Restore writes the base hash, so the next save is a normal update. A push stays pending while the receiver still asks for blocks. Transfers are keyed by their token, not by the peer, so two transfers with one peer cannot mix. | Three unit tests in [`replicas.test.ts`](../app/src/state/replicas.test.ts). They fail on the old code. |
+| 2. `auto=1` joins with real devices | [`link.ts`](../app/src/protocol/link.ts) reads `auto` only together with `fake=1`, and builds it only then. | Unit test. |
+| 1b. One slow viewer collapses video | [`bandwidth.ts`](../app/src/rtc/bandwidth.ts) backs off only when most connections that report on received media are strained. A connection with no report has no vote. | Unit test with one, two and many viewers. |
+| 8. Large board on a slow uplink | [`board.ts`](../app/src/state/board.ts) gives up on a viewer only after two checks in a row saw nothing leave the send buffer. | Unit test. It fails on the old code. |
+| 3. Fake GM, wish G15 | A personal link already pins the GM’s public key. Such a page now asks the connection under the GM’s ID to sign a fresh nonce with that key ([`gmCheck.ts`](../app/src/state/gmCheck.ts)). Before the proof it sends no hello, obeys no roster, sends no private message and does not show that page as the GM. A wrong answer, or 15 questions that were delivered and not answered, shows a notice. Protocol 12. | Unit tests for the check and a session test with an impostor. The session test fails with the check switched off. |
+| Chat picture with location data | Every still picture is drawn again before it is sent. A compact PNG stays a PNG, a photo becomes WebP. Only a GIF goes unchanged. | A step in `test/isolated.mjs` with extra bytes in the file. |
+| Blank page with blocked storage | Two helpers in [`prefs.ts`](../app/src/state/prefs.ts), `recall` and `keep`, replace bare storage calls in `App.tsx`, `Table.tsx`, `Panel.tsx` and `GmApp.tsx`. | A new step in `test/isolated.mjs`. It fails on the old code. |
+| Picker answered after leaving | [`room.ts`](../app/src/rtc/room.ts) stops the captured tracks and publishes nothing. | Unit test. |
+| Stale docs | `technology.md` named protocol v10. Wish G15 is now Partial. | |
+
+### Review of the branch itself
+
+Two independent reviewers read the branch, one after the other. Neither was given the conclusions, only the commits.
+
+- **Round one** found no way to lock a player out and eight weaker points. Fixed: the GM was asked too rarely after a reload, an unproved page was drawn as the GM, a newer game could still be started, data-only connections outvoted a strained uplink, and small PNG files still went out unchanged.
+- **Round two** read only the round-one fixes and found that two of them were incomplete. Start session was disabled, but Join table and a reload still led into a session that could not be saved. The GM check counted questions that never left the page, so a slow GM was reported as unconfirmed. It also found that re-saving every PNG as WebP softened screenshots, that “+ New game” was blocked by one newer game, and three tests that passed without the change they were written for. All of these were fixed.
+
+What neither round led to a change for is in the next two sections.
+
+### Not fixed, and why
+
+| Item | Reason |
+|---|---|
+| 4. Forged chat and dice through the GM | By design. The table trusts its regulars ([decision](decentralization.md)). |
+| 1a. `adaptiveBitrate` is on in `public/config.js` | The GM’s switch. The agreed rule says off by default. The flag was turned on to look at it and then stayed. |
+| 7. First release push to `main` | Cannot be rehearsed without pushing to a remote. Still not run. Public reports say GitHub checks the pushed commits for workflow files, fast-forward or not. Rehearse on a fork, or let the first release create `main` by hand. |
+| Update feed of the helper and the extension points at `develop` | Correct while no stable site exists. It must change before the first stable release. |
+| VLC title that is a path or URL, cover cache through a symlink | Any change to `host.py` needs a new signed helper release with the GM’s private key. |
+| Two GM tabs overwrite `game.json` | Needs a decision: merge or refuse. A simple time check could block a save in the middle of a game. |
+| Blurred camera in a hidden tab | Read by a reviewer only. Needs a real device before any change. |
+| Storage questions | Open product questions, listed in Part 1. |
+| Cleanup named in Part 1 | Out of scope. Each item is a refactor of working code with weak tests around it. |
+
+### What is still weak after the branch
+
+- **Guest, spectator and OBS links carry no key.** They trust the stream ID as before. Whether these people count as “the group” is not decided.
+- **A restored folder without its key.** Old personal links show the notice and stay at the table without the GM until new links are sent. This is the open part of G15.
+- **Protocol 12.** Pages on protocol 11 and pages on 12 ignore each other until they reload. This is the existing rule for every protocol change.
+- **The GM’s page signs every question it gets.** A page with an out-of-date link asks every ten seconds for as long as it stays open. With a table of friends the cost is nothing. A page that floods questions is not limited.
+- **Screen share and music are found by stream ID.** They are shown only while a proved GM is present, but the streams `<gmId>_screen` and `<gmId>_music` themselves prove nothing. This was so before the branch. Connection statistics also list an unproved page under the name it gave itself.
+- **The board check measures the buffer level, not bytes sent.** Other traffic on the same channel can hide progress, and then the scene is sent again as before. A viewer who vanished is noticed after up to 45 seconds, not 30.
+- **The bitrate budget** can still swing on a weak uplink. With two viewers, one strained viewer is not a majority.
+- **Transparency is lost where the browser cannot write WebP** and the PNG copy is larger than the JPEG. This was so before the branch for large PNG files.
+- **Transfer offers** stay in memory for 60 seconds after the last block. They hold a file reference, not a copy.
+- **Blocked storage** is checked for a room link only, not for a personal link or the GM’s page. Older hand-written `try`/`catch` storage code remains in `gmLive.ts`, `boardSaves.ts`, `tableClock.ts`, `seatPeers.ts`, `replicas.ts`, `CameraPictures.tsx` and `JoinScreen.tsx`.
+
+### Checks on the branch
+
+- `npm run verify`: 503 tests in 47 files passed and the build passed.
+- `npm run test:browser`: all four local Chromium scripts passed, with three new steps (blocked storage, chat pictures, a game from a newer app). The phone step in `test/idle-gm.mjs` was changed, because its simulated GM now has to prove the key.
+- `ci/test` passed.
+- Not run: `npm run test:live`, real phones, Firefox, Safari, real OBS, a long session. GM verification in particular has not met real signalling.
