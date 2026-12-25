@@ -33,6 +33,13 @@ describe('join link', () => {
     expect(link?.rec).toEqual(rec);
     expect(recWant(link!.rec!)).toEqual({ video: 'none', audio: 'none', screen: 'none', music: true });
   });
+  it('an address skips the join click only with fake devices', () => {
+    expect(parseLink('#room=r&auto=1')).toEqual({ room: 'r' });
+    expect(parseLink('#room=r&fake=1&auto=1')).toEqual({ room: 'r', fake: true, auto: true });
+    expect(buildLink('https://x.example/', { room: 'r', auto: true })).toBe('https://x.example/#room=r');
+    expect(buildLink('https://x.example/', { room: 'r', fake: true, auto: true })).toContain('fake=1&auto=1');
+  });
+
   it('returns null without a room', () => {
     expect(parseLink('')).toBeNull();
     expect(parseLink('#pass=x')).toBeNull();

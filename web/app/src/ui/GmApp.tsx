@@ -13,10 +13,10 @@ import { JoinScreen, type JoinResult } from './JoinScreen';
 import { Table } from './Table';
 import { claim, forgetLive, readLive, takeOver, writeLive, ALIVE_EVERY_MS, LIVE_KEY, type Hold, type LiveRecord } from './gmLive';
 
-/** Test aids in the address: #gm&store=test (a private in-browser folder), fake=1, auto=1. */
+/** Test aids in the address: #gm&store=test (a private in-browser folder), fake=1. */
 function flags() {
   const p = new URLSearchParams(location.hash.replace(/^#/, ''));
-  return { testStore: p.get('store') === 'test', fake: p.get('fake') === '1', auto: p.get('auto') === '1' };
+  return { testStore: p.get('store') === 'test', fake: p.get('fake') === '1' };
 }
 
 type Live = { gameId: string; joined: JoinResult | null; start?: boolean; lastSeen?: number; legacyLog?: boolean; startedAt?: number; history?: ChatItem[]; archive?: RecordLine[]; saveLog?: boolean; board?: boolean | 'hidden'; music?: 'device' | 'tab'; sharing?: boolean };

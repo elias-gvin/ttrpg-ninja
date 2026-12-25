@@ -88,7 +88,7 @@ export interface JoinLink {
   rec?: RecChoices;
   receive?: VideoRequest;
   saveData?: true;
-  /** Development aids: fake camera, and join without the join screen. */
+  /** Development aids: fake devices, and join without the join screen. The address sets `auto` only with `fake`. */
   fake?: boolean;
   auto?: boolean;
 }
@@ -143,8 +143,12 @@ export function parseLink(hash: string): JoinLink | null {
   const receive = videoRequest(p.get('receive'));
   if (receive && (link.rec || (receive !== 'best' && receive !== 'call'))) link.receive = receive;
   if (!link.rec && p.get('data') === '1') link.saveData = true;
-  if (p.get('fake') === '1') link.fake = true;
-  if (p.get('auto') === '1') link.auto = true;
+  if (p.get('fake') === '1') {
+    link.fake = true;
+    // An address may skip the join click only with synthetic devices. A link from a
+    // stranger must never open a real microphone or camera on its own.
+    if (p.get('auto') === '1') link.auto = true;
+  }
   return link;
 }
 
@@ -177,7 +181,7 @@ export function buildLink(base: string, link: JoinLink): string {
   if (link.receive) p.set('receive', link.receive);
   if (link.saveData && !link.rec) p.set('data', '1');
   if (link.fake) p.set('fake', '1');
-  if (link.auto) p.set('auto', '1');
+  if (link.fake && link.auto) p.set('auto', '1');
   return base.replace(/#.*$/, '') + '#' + p.toString();
 }
 
