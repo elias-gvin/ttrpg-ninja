@@ -377,6 +377,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, visible = true, o
       {room.status === 'failed' && <div className="banner bad">Could not reconnect to the room. <button className="quiet" onClick={() => location.reload()}>Reload</button></div>}
       {room.olderVersionSeen && !room.newerVersionSeen && <div className="banner">An older tab can’t sync with this table. Ask everyone to reload before playing.</div>}
       {room.newerVersionSeen && <div className="banner">Someone at the table uses a newer version of this page. <button className="quiet" onClick={() => location.reload()}>Reload to update</button></div>}
+      {session.gmRefused && <div className="banner bad" role="alert" data-gm-refused>The GM’s page could not be confirmed with your invitation. Ask the GM for a new personal link.</div>}
       {!chatOpen && <ChatDeliveryNotice session={session} />}
       {session.isGm && !!session.joinRequests.length && (
         <div className="join-requests" aria-live="polite">

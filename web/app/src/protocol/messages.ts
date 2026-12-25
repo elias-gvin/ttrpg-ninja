@@ -30,7 +30,9 @@ import { allowed, FILE_ERRORS, kindOf, MAX_LISTED, MAX_PICTURE_BYTES, sentMax, v
 // 8: seat files are local. Only legacy imports use the GM's file service.
 // 9: presence and an active session are independent. Never interpret idle as live play.
 // 11: the archive feed carries versioned music observations instead of inferred replays.
-export const PROTOCOL = 11;
+// 12: a page with a personal link greets the GM only after the GM's page proved the pinned key.
+//     An older GM page would never answer, and the player would wait with no hint to reload.
+export const PROTOCOL = 12;
 
 interface Base {
   /** Marks the message as ours; other SDK traffic on the channel is ignored. */
@@ -136,6 +138,8 @@ export type AccessMsg = Base & (
   | { t: 'proof'; nonce: string; signature: string; rule: SeatRule; name: string }
   | { t: 'rules'; rules: SeatRule[] }
 );
+/** The GM's answer to a challenge: the nonce signed by the key pinned in personal links. */
+export interface GmProofMsg extends Base { t: 'gmProof'; nonce: string; signature: string }
 export interface TableState { startedAt: number | null; closed: number; gmAt: number }
 export interface PresenceMsg extends Base, TableState { t: 'presence'; name: string; chatReceipts?: true }
 /** Period is the session start time, or the negative of the last session ID between games. */
@@ -246,7 +250,7 @@ export interface MarksMsg extends Base { t:'marks'; ink:string; i:number; n:numb
 export interface InkRequest extends Base { t:'mget' }
 export interface EditMsg extends Base { t:'mark'; scene:string; edit:Edit }
 export interface RelayMsg extends Base { t:'relay'; channel:string; ready:boolean }
-export type Msg = TrackRequest | TrackMsg | DeleteMsg | InkRequest | RelayMsg | MarksMsg | EditMsg | CaptureMsg | SyncMsg | SpectatorMsg | ArchiveMsg | AccessMsg | PresenceMsg | TableChatMsg | ChatAckMsg | CopyMsg | MediaMsg | ByeMsg | PingMsg | HelloMsg | ApprovalMsg | SeatsMsg | RosterMsg | DeniedMsg | EndMsg | SayMsg | ChatMsg | PartMsg | GetMsg | GoneMsg | RingMsg | MuteMsg | BoardMsg | BoardViewMsg | BoardAckMsg | BoardGetMsg | FileReqMsg | FileResMsg | FilePartMsg | PicGetMsg | PicPartMsg | BigMsg;
+export type Msg = GmProofMsg | TrackRequest | TrackMsg | DeleteMsg | InkRequest | RelayMsg | MarksMsg | EditMsg | CaptureMsg | SyncMsg | SpectatorMsg | ArchiveMsg | AccessMsg | PresenceMsg | TableChatMsg | ChatAckMsg | CopyMsg | MediaMsg | ByeMsg | PingMsg | HelloMsg | ApprovalMsg | SeatsMsg | RosterMsg | DeniedMsg | EndMsg | SayMsg | ChatMsg | PartMsg | GetMsg | GoneMsg | RingMsg | MuteMsg | BoardMsg | BoardViewMsg | BoardAckMsg | BoardGetMsg | FileReqMsg | FileResMsg | FilePartMsg | PicGetMsg | PicPartMsg | BigMsg;
 type Body<M extends Msg> = M extends Msg ? Omit<M, 'app' | 'v' | 'from'> : never;
 
 export function make<M extends Msg>(from: string, body: Body<M>): M {
@@ -299,6 +303,10 @@ export function parse(data: unknown): Parsed {
     case 'chatAck':
       if (!positive(d.period) || !positive(d.receipt)) return bad;
       return { ok: true, msg: d as unknown as ChatAckMsg };
+    case 'gmProof':
+      if (typeof d.nonce !== 'string' || !/^[a-z0-9]{24}$/.test(d.nonce)
+        || typeof d.signature !== 'string' || d.signature.length !== 86) return bad;
+      return { ok: true, msg: d as unknown as GmProofMsg };
     case 'challenge':
     case 'proof': {
       if (typeof d.nonce !== 'string' || !/^[a-z0-9]{24}$/.test(d.nonce)) return bad;

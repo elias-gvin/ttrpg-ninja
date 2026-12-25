@@ -9,7 +9,7 @@ import { Membership } from './membership';
 import type { JoinRequest } from './guestApproval';
 import { make } from '../protocol/messages';
 import type {
-  AccessMsg, ApprovalMsg, BoardAckMsg, BoardGetMsg, BoardMsg, BoardViewMsg, CaptureMsg, ChatAckMsg,
+  AccessMsg, ApprovalMsg, GmProofMsg, BoardAckMsg, BoardGetMsg, BoardMsg, BoardViewMsg, CaptureMsg, ChatAckMsg,
   ChatMsg, DeleteMsg, DeniedMsg, EditMsg, EndMsg,
   HelloMsg, InkRequest, MarksMsg, Msg, MuteMsg, PicGetMsg, PicPartMsg, PresenceMsg, RelayMsg,
   RingMsg, RosterMsg, RosterSettings, SayMsg, SeatsMsg, SpectatorMsg, SyncMsg, TableChatMsg,
@@ -18,12 +18,13 @@ import { INK_CHUNK, InkHistory, InkReceiver, emptyLayer, type Edit } from './mar
 import { priority } from '../rtc/bandwidth';
 import { TableClock, CHECK_MS, EMPTY_MS, GM_AWAY_MS } from './tableClock';
 import { SeatPeers } from './seatPeers';
+import { GmCheck } from './gmCheck';
 import { historyPackets, peerUpdates, retraction, recipients } from './chatRouting';
 import { ChatDelivery } from './chatDelivery';
 import { ChatAttachments, OCTET } from './chatAttachments';
 import { ArchiveFeed, SeatArchive, forSeat, recordLine, type RecordLine } from './archive';
 import { Capture } from './capture';
-import type { SeatRule } from './access';
+import { signGm, type SeatRule } from './access';
 import { BoardSaves } from './boardSaves';
 import { recWant, type RecChoices } from '../protocol/link';
 import { captureScreen } from '../rtc/media';
@@ -141,6 +142,7 @@ export class Session {
   phase: Phase;
   private readonly clock: TableClock;
   private readonly seatsOffline?: SeatPeers;
+  private readonly gmCheck?: GmCheck;
   private checkSince = 0;
   checking = false;
   gmWarning = false;
@@ -213,6 +215,12 @@ export class Session {
       this.filesHost = opts.gm.files ? new FilesHost(opts.gm.files) : null;
       if (resuming) this.log({ type: 'resume', game: opts.gm.game().name, lastSeen: opts.lastSeen });
       else this.log({ type: 'start', game: opts.gm.game().name });
+    }
+    if (!opts.gm && opts.gmId && opts.pin) {
+      this.gmCheck = new GmCheck({ room: opts.room, gmId: opts.gmId, id: opts.id, pin: opts.pin }, {
+        send: (msg, uuid) => this.room.send(msg, uuid),
+        changed: () => this.gmChecked(),
+      });
     }
     if (this.isPermanentPlayer && opts.gmId) {
       this.archive = new SeatArchive(JSON.stringify([opts.room, opts.id]), () => this.emit());
@@ -348,7 +356,30 @@ export class Session {
   get isGm(): boolean { return !!this.opts.gm; }
   get gmId(): string | undefined { return this.opts.gm ? this.opts.id : this.opts.gmId; }
   /** True when the GM's page is connected (always, on the GM's own page). */
-  get gmPresent(): boolean { return this.isGm || (!!this.opts.gmId && this.connected(this.opts.gmId)); }
+  get gmPresent(): boolean { return this.isGm || (!!this.gmUuid && this.connected(this.opts.gmId!)); }
+  /** The connection under the GM's stream ID answered with another key than this link pins. */
+  get gmRefused(): boolean { return !!this.gmCheck?.refused; }
+
+  /** The connection that holds the GM's stream ID, whoever is behind it. */
+  private get gmClaim(): string | undefined {
+    return (this.opts.gmId && this.room.peers.get(this.opts.gmId)?.uuid) || undefined;
+  }
+  /**
+   * The GM's connection: the only one this page greets, obeys as the GM and sends private
+   * things to. A personal link accepts the claim only after the GM's key was proved on it.
+   * Other links carry no key and trust the stream ID, as the group trusts its members.
+   */
+  private get gmUuid(): string | undefined {
+    const uuid = this.gmClaim;
+    return uuid && (!this.gmCheck || this.gmCheck.trusts(uuid)) ? uuid : undefined;
+  }
+
+  /** The GM's key was just proved on a connection, or refused: act now, not on the next tick. */
+  private gmChecked(): void {
+    if (this.gmPresent && (this.phase === 'waiting' || (this.phase === 'in' && !this.admittedByGm))) this.sayHello();
+    this.syncScreen();
+    this.emit();
+  }
 
   private connected(id: string): boolean {
     const peer = this.room.peers.get(id);
@@ -777,7 +808,7 @@ export class Session {
     // No board shown for a moment (the layout changed): what came stays, and is not asked again.
     if (this.boardWanted === 0) return;
     const uuid = this.rosterUuid;
-    if (!uuid || this.room.peers.get(this.opts.gmId)?.uuid !== uuid) return;
+    if (!uuid || this.gmUuid !== uuid) return;
     // Asked already on this connection: again only when the whole scene has not come within 15 s.
     if (this.boardAsked?.uuid === uuid && (this.boardClient.whole || Date.now() - this.boardAsked.at < 15_000)) return;
     if (this.boardAsked && this.boardAsked.uuid !== uuid) this.boardClient.whole = false;
@@ -1011,7 +1042,7 @@ export class Session {
   }
 
   private get admittedByGm(): boolean {
-    return this.isGm || (!!this.rosterUuid && this.phase === 'in' && this.room.peers.get(this.opts.gmId!)?.uuid === this.rosterUuid);
+    return this.isGm || (!!this.rosterUuid && this.phase === 'in' && this.gmUuid === this.rosterUuid);
   }
 
   get canAskGm(): boolean { return this.admittedByGm && !this.checking && this.phase === 'in'; }
@@ -1098,7 +1129,7 @@ export class Session {
       void this.accept(msg);
       return true;
     }
-    const uuid = this.opts.gmId ? this.room.peers.get(this.opts.gmId)?.uuid : undefined;
+    const uuid = this.gmUuid;
     if (!uuid) return false;
     // To the GM only; the GM's page passes it on (see chat.ts for why).
     return this.askGm(msg, uuid);
@@ -1503,13 +1534,13 @@ export class Session {
 
   /** To the GM only: the key must not reach the other players. */
   private sayHello(): void {
-    const gm = this.opts.gmId ? this.room.peers.get(this.opts.gmId) : undefined;
-    if (!gm?.uuid) return;
+    const gm = this.gmUuid;
+    if (!gm) return;
     this.room.send(make<HelloMsg>(this.opts.id, {
       t: 'hello', visit: this.opts.guest ? this.visit : undefined, key: this.opts.key ?? '', name: this.selfName, guest: this.opts.guest, chatReceipts: true,
       ...(this.opts.rec && { show: this.opts.rec.show, who: this.opts.rec.who }),
       ...(this.startedAt !== null ? { resume: this.startedAt } : {}),
-    }), gm.uuid);
+    }), gm);
   }
 
   // --- ☕ Away, the bell, GM mutes (N5) ---
@@ -1900,6 +1931,7 @@ export class Session {
         this.emit();
       }
     }
+    this.gmCheck?.tick(this.gmClaim);
     this.seatsOffline?.tick([...this.room.peers.keys()].filter(id => id.startsWith('p_')));
     if (this.awaitingEcho.size) this.checkEchoes(now);
     this.openFiles();
@@ -1933,8 +1965,10 @@ export class Session {
     // room has checked that the message came over the sender's own connection.
     if (msg.t === 'pget') return void this.pictures.serve(msg.from, msg.key, this.selfAvatar, uuid);
     if (msg.t === 'ppart') return this.pictures.take(msg.from, msg.key, msg.i, msg.n, msg.data);
+    if (msg.t === 'gmProof') return void this.gmCheck?.receive(msg, uuid).catch(() => undefined);
     if (msg.t === 'rules' || msg.t === 'challenge' || msg.t === 'proof') {
-      if (this.seatsOffline) void this.seatsOffline.receive(msg, uuid).catch(() => undefined);
+      if (msg.t === 'challenge' && this.isGm) void this.proveGm(msg.from, msg.nonce, uuid).catch(() => undefined);
+      else if (this.seatsOffline) void this.seatsOffline.receive(msg, uuid).catch(() => undefined);
       return;
     }
     if (msg.t === 'presence') return this.hearPresence(msg, uuid);
@@ -1958,8 +1992,15 @@ export class Session {
       return this.copies?.receive(msg);
     }
     if (this.isGm) return this.receiveAsGm(msg, uuid);
-    if (this.opts.gmId && msg.from === this.opts.gmId && this.room.peers.get(msg.from)?.uuid === uuid)
-      this.receiveFromGm(msg, uuid);
+    if (msg.from === this.opts.gmId && this.gmUuid === uuid) this.receiveFromGm(msg, uuid);
+  }
+
+  /** The GM's page answers a page that asks whether this really is the GM (see GmCheck). */
+  private async proveGm(asker: string, nonce: string, uuid: string): Promise<void> {
+    const game = this.opts.gm!.game();
+    if (!game.access) return;
+    const signature = await signGm(game.access.privateKey, this.opts.room, this.opts.id, asker, nonce);
+    this.room.send(make<GmProofMsg>(this.opts.id, { t: 'gmProof', nonce, signature }), uuid);
   }
 
   private receiveAsGm(msg: Msg, uuid: string) {

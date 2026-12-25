@@ -89,7 +89,7 @@ vi.mock('../rtc/room', () => {
     }
     send(msg: unknown, uuid?: string) {
       const copy = JSON.parse(JSON.stringify(msg));
-      if (['track','trackGet','hello','approval','denied','deleteChat','marks','mark','mget','spectators', 'archive', 'rules', 'proof', 'challenge', 'presence', 'tableChat', 'chatAck', 'end'].includes(copy.t)) {
+      if (['track','trackGet','hello','approval','denied','deleteChat','marks','mark','mget','spectators', 'archive', 'rules', 'proof', 'challenge', 'gmProof', 'presence', 'tableChat', 'chatAck', 'end'].includes(copy.t)) {
         expect(parse(copy).ok, copy.t).toBe(true);
       }
       for (const other of rooms.get(this.opts.room)?.values() ?? []) {
@@ -101,7 +101,7 @@ vi.mock('../rtc/room', () => {
   return { Room: FakeRoom, __reset: () => rooms.clear() };
 });
 
-import { make, parse, PROTOCOL, type SayMsg, type ChatMsg, type PresenceMsg, type RosterMsg } from '../protocol/messages';
+import { make, parse, PROTOCOL, type SayMsg, type ChatMsg, type GmProofMsg, type PresenceMsg, type RosterMsg } from '../protocol/messages';
 import * as roomModule from '../rtc/room';
 import { chatFromLog, upsert, PART_CHARS, type ChatImage, type ChatItem, type LogEvent } from './chat';
 import { prepareAccess } from './access';
@@ -2357,6 +2357,46 @@ describe('one table across sessions', () => {
     return { seat, host };
   };
 
+  it('a personal link greets only a GM page that proves the invitation key', async () => {
+    const { seat, host } = await setup();
+    const a = seat(0);
+    // Any link names the GM's stream ID. Someone takes it while the GM is away.
+    const Bare = (roomModule as unknown as { Room: new (o: object) => {
+      join(): Promise<void>; leave(): Promise<void>; send(msg: unknown): void; onMessage: (msg: { t: string; nonce?: string }) => void;
+    } }).Room;
+    const impostor = new Bare({ room: game.room, id: game.gmId, name: 'Not the GM' });
+    const got: { t: string; nonce?: string }[] = [];
+    impostor.onMessage = msg => got.push(msg);
+    await impostor.join();
+    await join(a);
+    await discover(a);
+    impostor.send(make<RosterMsg>(game.gmId, { t: 'roster', startedAt: Date.now(), closed: 0, gmName: 'Not the GM', people: [] }));
+    a.say({ kind: 'text', text: 'for the GM only' }, game.gmId);
+    expect(new Set(got.map(m => m.t))).toEqual(new Set(['challenge']));
+    expect([a.gmPresent, a.startedAt, a.gmName, a.gmRefused]).toEqual([false, null, 'GM', false]);
+
+    // An answer with another key is reported, and still earns nothing.
+    const other = (await prepareAccess({ ...newGame('Other'), players: [newPlayer('Eve')] })).access!.privateKey;
+    const { signGm } = await import('./access');
+    impostor.send(make<GmProofMsg>(game.gmId, { t: 'gmProof', nonce: got.at(-1)!.nonce!,
+      signature: await signGm(other, game.room, game.gmId, game.players[0].id, got.at(-1)!.nonce!) }));
+    await settle();
+    tick(a);
+    expect(a.gmRefused).toBe(true);
+    expect(a.gmPresent).toBe(false);
+    expect(new Set(got.map(m => m.t))).toEqual(new Set(['challenge']));
+
+    await impostor.leave();
+    tick(a);
+    expect(a.gmRefused).toBe(false);
+    const gm = host();
+    await join(gm);
+    tick(a);
+    await settle();
+    expect([a.gmPresent, a.phase, a.canAskGm]).toEqual([true, 'in', true]);
+    expect(gm.roster.has(game.players[0].id)).toBe(true);
+  });
+
   it('joins without starting, admits temporary links only during play, and stays after End', async () => {
     const { gm, a, b, w } = await table({}, false);
     const link = game.guestLinks.find(g => g.id === 'guest')!;
@@ -2501,6 +2541,8 @@ describe('one table across sessions', () => {
     await join(back);
     expect(back.checking).toBe(true);
     tick(a, b, late);
+    // The seats greet the GM again once its page has proved the pinned key.
+    await settle();
     expect(back.startedAt).toBe(startedAt);
     expect(texts(back)).toEqual(['during', 'during outage']);
     expect(log).toContainEqual({ type: 'resume', game: game.name, lastSeen });

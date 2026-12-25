@@ -1,5 +1,6 @@
 // Invitations pin the GM's public key. Only signed public rules may be relayed.
-// The two signature domains distinguish room admission policy from proof of possession.
+// The signature domains keep three things apart: room admission policy, a seat's proof
+// of possession and the GM's proof of possession.
 import type { Game } from './game';
 
 export interface SeatRule {
@@ -62,6 +63,7 @@ async function verify(pin: string, data: Uint8Array<ArrayBuffer>, signature: str
 const grant = (room: string, gm: string, r: Omit<SeatRule, 'signature'>) =>
   bytes(['table/access/1', room, gm, r.id, r.revision, r.keyHash, r.publicKey]);
 const challengeData = (value: string) => bytes(['table/connection/1', value]);
+const gmData = (room: string, gm: string, asker: string, nonce: string) => bytes(['table/gm/1', room, gm, asker, nonce]);
 const hash = async (key: string, password: string) =>
   encode(await crypto.subtle.digest('SHA-256', bytes([key, password])));
 
@@ -79,6 +81,15 @@ export function signChallenge(secret: string, challenge: string): Promise<string
 
 export async function verifyChallenge(rule: SeatRule, challenge: string, signature: string): Promise<boolean> {
   return validRule(rule) && rule.keyHash !== null && verify(rule.publicKey, challengeData(challenge), signature);
+}
+
+/** The GM answers one page's fresh nonce with the key that signs the invitations. */
+export function signGm(privateKey: string, room: string, gm: string, asker: string, nonce: string): Promise<string> {
+  return sign(privateKey, gmData(room, gm, asker, nonce));
+}
+
+export function verifyGm(pin: string, room: string, gm: string, asker: string, nonce: string, signature: string): Promise<boolean> {
+  return verify(pin, gmData(room, gm, asker, nonce), signature);
 }
 
 /** Issue credentials only on membership changes. Tombstones survive later saves and reloads. */
