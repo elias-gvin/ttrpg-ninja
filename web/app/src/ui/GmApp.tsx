@@ -79,6 +79,8 @@ export function GmApp() {
 
   /** Go back into a remembered session, as after a reload. */
   const resume = async (s: Store, was: LiveRecord, view: 'settings' | 'table') => {
+    // No table on a game this app cannot save: see openTable.
+    if (s.frozen(was.gameId)) return;
     // The chat so far comes back from the session's log. A session without a log
     // (N3) starts again with an empty chat on this page: there is nothing to read.
     const saveLog = was.saveLog !== false;
@@ -314,7 +316,8 @@ export function GmApp() {
   );
 
   const openTable = async (start: boolean) => {
-    if (!current) return;
+    // A game saved by a newer app is shown, not played: nothing from the table could be saved.
+    if (!current || store?.frozen(current.id)) return;
     if (!live) {
       // A session can run in one tab only: Start session in a second tab offers to take that one over instead.
       const h = hold.current ?? await claim(1);

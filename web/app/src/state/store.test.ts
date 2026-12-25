@@ -63,10 +63,13 @@ describe('storage failures', () => {
 describe('folders and games saved by a newer app', () => {
   /** One folder that answers for every level and counts what would reach the disk. */
   function folder(game: object) {
-    const disk = { writes: 0, removed: 0 };
+    const disk = { writes: 0, removed: 0, made: 0 };
     const dir = {
       kind: 'directory',
-      getDirectoryHandle: async () => dir,
+      getDirectoryHandle: async (_name: string, options?: { create?: boolean }) => {
+        if (options?.create) disk.made++;
+        return dir;
+      },
       removeEntry: async () => { disk.removed++; },
       getFileHandle: async (name: string) => ({
         kind: 'file',
@@ -91,8 +94,6 @@ describe('folders and games saved by a newer app', () => {
       () => store.setAsideBoard('g', '{}'),
       () => store.saveMedia('g', 'a.webp', new Blob(['x'])),
       () => store.removeGame('g'),
-      // Opening the folder dialog would create the person's folder first.
-      () => store.showFolder('g', 'gm'),
     ];
   }
 
@@ -102,7 +103,9 @@ describe('folders and games saved by a newer app', () => {
     for (const write of await writers(store)) await expect(write()).rejects.toThrow();
     store.log('g', 'log.jsonl', { type: 'x' });
     await store.flushLogs();
-    expect(disk).toEqual({ writes: 0, removed: 0 });
+    // The folder dialog would make the person's folder before it opens.
+    await expect(store.showFolder('g', 'gm')).rejects.toThrow(/newer/);
+    expect(disk).toEqual({ writes: 0, removed: 0, made: 0 });
   });
 
   it('applies the same rule to one newer game in a current folder', async () => {
@@ -115,7 +118,9 @@ describe('folders and games saved by a newer app', () => {
     for (const write of await writers(store)) await expect(write()).rejects.toThrow();
     store.log('g', 'log.jsonl', { type: 'x' });
     await store.flushLogs();
-    expect(disk).toEqual({ writes: 0, removed: 0 });
+    // The folder dialog would make the person's folder before it opens.
+    await expect(store.showFolder('g', 'gm')).rejects.toThrow(/newer/);
+    expect(disk).toEqual({ writes: 0, removed: 0, made: 0 });
     // Another game in the same folder is still writable.
     await store.saveBoard('other', '{}');
     expect(disk.writes).toBe(1);

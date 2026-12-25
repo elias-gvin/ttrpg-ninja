@@ -212,13 +212,13 @@ export class Store {
     return run;
   }
 
-  /** Games saved by a newer app, as listGames found them. */
+  /** Games saved by a newer app, noted when a game is read or handed in for saving. */
   private readonly newer = new Set<string>();
   /** True when this app must not change the folder, or this one game in it: a newer app saved it. */
   frozen(gameId?: string): boolean {
     return this.readOnly || (gameId !== undefined && this.newer.has(gameId));
   }
-  /** Every method that writes calls this first, so older code cannot damage a newer layout. */
+  /** Methods that write call this first, so older code cannot damage a newer layout. Only the log asks `frozen` itself, to stay silent. */
   private guard(gameId?: string): void {
     if (!this.frozen(gameId)) return;
     throw new Error(this.readOnly

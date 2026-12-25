@@ -810,14 +810,15 @@ try {
     const room = window.testRoom;
     const params = new URLSearchParams(location.hash.slice(1));
     const gm = params.get('gm');
-    const send = room.send.bind(room);
+    const trySend = room.trySend.bind(room);
     const proved = new Promise(resolve => {
-      room.send = (msg, uuid) => {
-        if (msg.t !== 'challenge' || uuid !== 'local-gm') return send(msg, uuid);
+      room.trySend = (msg, uuid) => {
+        if (msg.t !== 'challenge' || uuid !== 'local-gm') return trySend(msg, uuid);
         void signGm(gmKey, room.opts.room, gm, params.get('id'), msg.nonce).then(signature => {
           room.onMessage(make(gm, { t: 'gmProof', nonce: msg.nonce, signature }), 'local-gm');
           resolve();
         });
+        return true;
       };
     });
     room.peers.set(gm, { id: gm, uuid: 'local-gm', name: 'GM', stream: new MediaStream(), link: 'ok' });
@@ -914,6 +915,27 @@ try {
   assert.equal(await link(), invitation);
   assert.deepEqual(errors, []);
   console.log('The GM can copy the workspace, reload and switch back without copying unrelated files.');
+
+  // A game saved by a newer app is shown, not played or changed. Other games stay usable.
+  await page.evaluate(async () => {
+    const games = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('table-test')).getDirectoryHandle('games');
+    for await (const [, dir] of games) {
+      const file = await dir.getFileHandle('game.json');
+      const game = JSON.parse(await (await file.getFile()).text());
+      const out = await file.createWritable();
+      await out.write(JSON.stringify({ ...game, formatVersion: 99 }));
+      await out.close();
+    }
+  });
+  await page.reload();
+  await wait('[data-act=start-session]:disabled');
+  await wait('[data-act=join-table]:disabled');
+  assert.match(await page.$eval('.settings .banner', el => el.innerText), /This game was saved by a newer version/);
+  assert.equal(await page.$('[aria-label="More for Ann"]'), null);
+  await page.click('[data-act=picker]');
+  await wait('[data-act=new-game]:enabled');
+  assert.deepEqual(errors, []);
+  console.log('A game from a newer app is read-only and cannot be opened as a table. New games are still possible.');
 } finally {
   await browser?.close();
   await server.close();

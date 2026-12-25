@@ -73,7 +73,7 @@ export function GameSettings(p: Props) {
   const [removing, setRemoving] = useState(false);
   const [streamsOpen, setStreamsOpen] = useState(false);
   const [here, pin] = useHere(!!game && !creating);
-  const readOnly = store.frozen(game?.id);
+  const readOnly = store.frozen(creating ? undefined : game?.id);
   const liveHere = !!game && p.liveGameId === game.id;
   const otherLive = p.liveGameId !== null && !liveHere;
 
@@ -149,7 +149,7 @@ export function GameSettings(p: Props) {
                   </button>
                 ))}
                 <hr />
-                <button className="item accent" data-act="new-game" disabled={readOnly} onClick={() => { setCreating(true); setPicker(false); }}>+ New game</button>
+                <button className="item accent" data-act="new-game" disabled={store.readOnly} onClick={() => { setCreating(true); setPicker(false); }}>+ New game</button>
               </div>
             )}
           </div>
@@ -307,7 +307,9 @@ function SessionButtons(p: {
   const [asking, setAsking] = useState(false);
   const checking = p.liveHere && (!p.session || p.session.checking);
   const active = !checking && p.session?.startedAt != null;
-  const disabled = p.otherLive ? 'Leave the other table first' : undefined;
+  // A table on a read-only game could save neither its players, its board nor its log.
+  const blocked = p.otherLive || p.readOnly;
+  const disabled = p.otherLive ? 'Leave the other table first' : p.readOnly ? 'Reload to update the app first' : undefined;
   if (active && asking) return (
     <span className="end-ask">
       <span className="small">End the session? Regular players stay at the table.</span>
@@ -328,12 +330,10 @@ function SessionButtons(p: {
       {p.liveHere ? (
         <button className={active ? 'primary start-btn' : ''} data-act="go-table" onClick={() => p.onOpen(false)}>Go to the table →</button>
       ) : (
-        <button data-act="join-table" disabled={p.otherLive} title={disabled ?? 'Meet regular players without starting the session'} onClick={() => p.onOpen(false)}>Join table</button>
+        <button data-act="join-table" disabled={blocked} title={disabled ?? 'Meet regular players without starting the session'} onClick={() => p.onOpen(false)}>Join table</button>
       )}
       {!checking && !active && (
-        // A session on a read-only game could save neither its board nor its log.
-        <button className="primary start-btn" data-act="start-session" disabled={p.otherLive || p.readOnly}
-          title={disabled ?? (p.readOnly ? 'Reload to update the app before starting a session' : undefined)} onClick={() => p.onOpen(true)}>Start session</button>
+        <button className="primary start-btn" data-act="start-session" disabled={blocked} title={disabled} onClick={() => p.onOpen(true)}>Start session</button>
       )}
     </span>
   );
@@ -1285,7 +1285,7 @@ function WholeGame(p: { game: Game; readOnly: boolean; live: boolean; onSave: Sa
   const [mode, setMode] = useState<'rename' | 'reset' | null>(null);
   const [name, setName] = useState(p.game.name);
   const [done, setDone] = useState(false);
-  if (p.readOnly) return <div className="faint small">This folder is read-only here.</div>;
+  if (p.readOnly) return <div className="faint small">This game is read-only here.</div>;
   return (
     <>
       <div className="gs-actions">
