@@ -498,15 +498,7 @@ export class BoardHost {
     if (!pieces) return null;
     for (const piece of pieces) {
       if (!await this.room(sub) || !this.current(sub)) return false;
-      const last = piece.i === piece.n - 1;
-      const ack = last && new Promise<boolean>(resolve => {
-        const timer = setTimeout(() => sub.ack?.finish(false), STUCK_MS);
-        sub.ack = { packet, finish: ok => {
-          clearTimeout(timer);
-          sub.ack = undefined;
-          resolve(ok);
-        } };
-      });
+      const ack = piece.i === piece.n - 1 && this.answer(sub, packet);
       try {
         this.io.piece(sub.uuid, piece);
       } catch {
@@ -523,6 +515,31 @@ export class BoardHost {
       }
     }
     return true;
+  }
+
+  /**
+   * The viewer's answer to the last piece of a payload. It can only come once that piece
+   * has left this device, so the answer is late only after two checks in a row saw
+   * nothing leave the channel: a slow uplink gets the time it needs, a dead one does not.
+   */
+  private answer(sub: Viewer, packet: string) {
+    return new Promise<boolean>(resolve => {
+      let least = Infinity;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const finish = (ok: boolean) => {
+        clearTimeout(timer);
+        sub.ack = undefined;
+        resolve(ok);
+      };
+      const check = () => {
+        const left = this.io.buffered?.(sub.uuid) ?? 0;
+        if (left >= least) return finish(false);
+        least = left;
+        timer = setTimeout(check, STUCK_MS / 2);
+      };
+      sub.ack = { packet, finish };
+      timer = setTimeout(check, STUCK_MS / 2);
+    });
   }
 
   private async room(sub: Viewer) {

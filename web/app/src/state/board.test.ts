@@ -432,6 +432,33 @@ describe('BoardHost and BoardClient', () => {
     expect(sent.length).toBe(n);
   });
 
+  it('a slow uplink gets the time to flush a large scene before the answer counts as late', async () => {
+    const client = new BoardClient();
+    const sent: BoardPiece[] = [];
+    let buffered = 0;
+    const host = new BoardHost({
+      uuidOf: () => 'u', buffered: () => buffered, view() {},
+      piece: (_, p) => {
+        sent.push(p);
+        if (p.i < p.n - 1) return void client.take(p);
+        // 900 kB still wait behind the last piece and leave at 80 kbit/s: 90 seconds.
+        buffered = 900_000;
+        const uplink = setInterval(() => {
+          buffered -= 10_000;
+          if (buffered > 0) return;
+          clearInterval(uplink);
+          if (client.take(p)) host.ack('ann', 'u', p.id);
+        }, 1000);
+      },
+    });
+    host.setScene([el('map')], {});
+    host.subscribe('ann', 'u');
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(client.els.map(e => e.id)).toEqual(['map']);
+    expect(sent.filter(p => p.i === 0)).toHaveLength(1);
+    host.reset();
+  });
+
   it('waits while the data channel holds too much', async () => {
     let buffered = HIGH_WATER * 2;
     const got: BoardPiece[] = [];
