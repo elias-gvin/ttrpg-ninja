@@ -91,6 +91,8 @@ describe('folders and games saved by a newer app', () => {
       () => store.setAsideBoard('g', '{}'),
       () => store.saveMedia('g', 'a.webp', new Blob(['x'])),
       () => store.removeGame('g'),
+      // Opening the folder dialog would create the person's folder first.
+      () => store.showFolder('g', 'gm'),
     ];
   }
 
@@ -106,7 +108,10 @@ describe('folders and games saved by a newer app', () => {
   it('applies the same rule to one newer game in a current folder', async () => {
     const { dir, disk } = folder(game(99));
     const store: Store = Reflect.construct(Store, [dir, { formatVersion: 1 }, false]);
+    expect(store.frozen('g')).toBe(false);
     await expect(store.listGames()).resolves.toHaveLength(1);
+    // What the settings page asks before it offers Start session.
+    expect([store.frozen('g'), store.frozen('other'), store.readOnly]).toEqual([true, false, false]);
     for (const write of await writers(store)) await expect(write()).rejects.toThrow();
     store.log('g', 'log.jsonl', { type: 'x' });
     await store.flushLogs();

@@ -73,7 +73,7 @@ export function GameSettings(p: Props) {
   const [removing, setRemoving] = useState(false);
   const [streamsOpen, setStreamsOpen] = useState(false);
   const [here, pin] = useHere(!!game && !creating);
-  const readOnly = store.readOnly;
+  const readOnly = store.frozen(game?.id);
   const liveHere = !!game && p.liveGameId === game.id;
   const otherLive = p.liveGameId !== null && !liveHere;
 
@@ -155,7 +155,7 @@ export function GameSettings(p: Props) {
           </div>
           <span className="gs-tag">GM</span>
           <span className="grow" />
-          <SessionButtons key={game.id} liveHere={liveHere} otherLive={otherLive} session={liveHere ? p.session : null} onOpen={p.onOpenTable} onLeave={p.onLeaveTable} />
+          <SessionButtons key={game.id} liveHere={liveHere} otherLive={otherLive} readOnly={readOnly} session={liveHere ? p.session : null} onOpen={p.onOpenTable} onLeave={p.onLeaveTable} />
         </div>
       )}
       <div className="gs">
@@ -174,7 +174,7 @@ export function GameSettings(p: Props) {
           {p.error && <div className="banner bad">{p.error} <button className="quiet" onClick={p.onDismissError}>Dismiss</button></div>}
           {readOnly && (
             <div className="banner">
-              This folder was saved by a newer version of the app (format {store.formatVersion}). It is shown read-only here so nothing gets damaged. Reload the page to get the current version.
+              {store.readOnly ? `This folder was saved by a newer version of the app (format ${store.formatVersion}).` : 'This game was saved by a newer version of the app.'} It is shown read-only here so nothing gets damaged. Reload the page to get the current version.
             </div>
           )}
 
@@ -301,7 +301,7 @@ function Card(p: { id: keyof typeof sections; sub?: string; action?: React.React
 }
 
 function SessionButtons(p: {
-  liveHere: boolean; otherLive: boolean; session: Session | null;
+  liveHere: boolean; otherLive: boolean; readOnly: boolean; session: Session | null;
   onOpen: (start: boolean) => void; onLeave: () => void;
 }) {
   const [asking, setAsking] = useState(false);
@@ -331,7 +331,9 @@ function SessionButtons(p: {
         <button data-act="join-table" disabled={p.otherLive} title={disabled ?? 'Meet regular players without starting the session'} onClick={() => p.onOpen(false)}>Join table</button>
       )}
       {!checking && !active && (
-        <button className="primary start-btn" data-act="start-session" disabled={p.otherLive} title={disabled} onClick={() => p.onOpen(true)}>Start session</button>
+        // A session on a read-only game could save neither its board nor its log.
+        <button className="primary start-btn" data-act="start-session" disabled={p.otherLive || p.readOnly}
+          title={disabled ?? (p.readOnly ? 'Reload to update the app before starting a session' : undefined)} onClick={() => p.onOpen(true)}>Start session</button>
       )}
     </span>
   );

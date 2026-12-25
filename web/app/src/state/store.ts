@@ -212,15 +212,18 @@ export class Store {
     return run;
   }
 
-  /** Games saved by a newer app, as listGames found them. They are shown, never changed. */
+  /** Games saved by a newer app, as listGames found them. */
   private readonly newer = new Set<string>();
-  private frozen(gameId?: string): boolean {
+  /** True when this app must not change the folder, or this one game in it: a newer app saved it. */
+  frozen(gameId?: string): boolean {
     return this.readOnly || (gameId !== undefined && this.newer.has(gameId));
   }
-  /** Every write to the folder passes here first, so older code cannot damage a newer layout. */
+  /** Every method that writes calls this first, so older code cannot damage a newer layout. */
   private guard(gameId?: string): void {
-    if (this.readOnly) throw new Error('This folder was written by a newer version of the app and is read-only here.');
-    if (this.frozen(gameId)) throw new Error('This game needs a newer app.');
+    if (!this.frozen(gameId)) return;
+    throw new Error(this.readOnly
+      ? 'This folder was written by a newer version of the app and is read-only here.'
+      : 'This game needs a newer app.');
   }
 
   private async saveTable(change: Partial<TableFile>): Promise<void> {
@@ -455,6 +458,7 @@ export class Store {
    * Files picked in the dialog are given back, for the caller to add; none when it is closed.
    */
   async showFolder(gameId: string, person: string): Promise<File[]> {
+    this.guard(gameId);
     const dir = (await this.filesDir(gameId, person, true))!;
     const pick = (window as unknown as { showOpenFilePicker?: (o: unknown) => Promise<FileSystemFileHandle[]> }).showOpenFilePicker;
     if (!pick) throw new Error('This browser cannot open a folder from a page.');
