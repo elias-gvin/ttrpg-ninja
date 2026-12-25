@@ -796,12 +796,33 @@ try {
   await phone.waitForSelector('[data-chat-input]:enabled', { visible: true });
   assert.equal(await phone.$eval('[data-chat-input]', el => el.value), 'Keep my draft');
   // Simulate a connected GM and a request that never reaches the GM's page.
-  await phone.evaluate(async () => {
+  // A personal link listens to the GM only after it proved the invitation key.
+  const gmKey = await page.evaluate(async gm => {
+    const root = await (await navigator.storage.getDirectory()).getDirectoryHandle('table-test');
+    for await (const [, dir] of await root.getDirectoryHandle('games')) {
+      const game = JSON.parse(await (await (await dir.getFileHandle('game.json')).getFile()).text());
+      if (game.gmId === gm) return game.access.privateKey;
+    }
+  }, new URLSearchParams(new URL(latest).hash.slice(1)).get('gm'));
+  await phone.evaluate(async gmKey => {
     const { make } = await import('/src/protocol/messages.ts');
+    const { signGm } = await import('/src/state/access.ts');
     const room = window.testRoom;
     const params = new URLSearchParams(location.hash.slice(1));
     const gm = params.get('gm');
+    const send = room.send.bind(room);
+    const proved = new Promise(resolve => {
+      room.send = (msg, uuid) => {
+        if (msg.t !== 'challenge' || uuid !== 'local-gm') return send(msg, uuid);
+        void signGm(gmKey, room.opts.room, gm, params.get('id'), msg.nonce).then(signature => {
+          room.onMessage(make(gm, { t: 'gmProof', nonce: msg.nonce, signature }), 'local-gm');
+          resolve();
+        });
+      };
+    });
     room.peers.set(gm, { id: gm, uuid: 'local-gm', name: 'GM', stream: new MediaStream(), link: 'ok' });
+    await proved;
+    await new Promise(resolve => setTimeout(resolve, 100));
     const music = new AudioContext().createMediaStreamDestination().stream;
     room.watchMusic = id => { room.music = id ? music : null; };
     room.onMessage(make(gm, {
@@ -809,7 +830,7 @@ try {
       people: [{ id: params.get('id'), name: 'Ann', role: 'player' }],
     }), 'local-gm');
     room.trySend = msg => msg.t === 'say';
-  });
+  }, gmKey);
   await phone.waitForSelector('.table.phone[data-session=active]');
   await phone.tap('[data-act=chat-send]');
   await phone.waitForSelector('.chat [data-chat-unconfirmed]', { visible: true, timeout: 10_000 });
