@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { chatFromLog, logName, type ChatItem } from '../state/chat';
 import { gmLink, linksChanged, resetLinks, type Game } from '../state/game';
+import { keep, recall } from '../state/prefs';
 import type { GmSide, Session } from '../state/session';
 import { folderAccessSupported, Store, type OpenResult } from '../state/store';
 import type { StorageChange } from '../state/storageCopy';
@@ -32,7 +33,7 @@ export function GmApp() {
   const [error, setError] = useState<string>();
   const [games, setGames] = useState<Game[]>([]);
   const [loaded, setLoaded] = useState(false);
-  const [currentId, setCurrentId] = useState<string | null>(() => localStorage.getItem('table.gm.game'));
+  const [currentId, setCurrentId] = useState<string | null>(() => recall('table.gm.game'));
   const jumpToFiles = useRef(false);
   const [view, setView] = useState<'settings' | 'table'>('settings');
   const [live, setLive] = useState<Live | null>(null);
@@ -120,7 +121,7 @@ export function GmApp() {
   }, [blocked]);
 
   useEffect(() => {
-    if (currentId) localStorage.setItem('table.gm.game', currentId);
+    if (currentId) keep('table.gm.game', currentId);
   }, [currentId]);
 
   const current = games.find((g) => g.id === currentId) ?? games[0] ?? null;

@@ -2,12 +2,13 @@
 // dragged at the same edge (the GM's consistency rule, OPEN-QUESTIONS 61).
 
 import { useState, type ReactNode } from 'react';
+import { keep, recall } from '../state/prefs';
 
 export const MIN_WIDTH = 260;
 const USUAL = 330;
 const KEY = 'table.chat.width';
 const saved = () => {
-  const n = Number(localStorage.getItem(KEY));
+  const n = Number(recall(KEY));
   return n >= MIN_WIDTH ? n : USUAL;
 };
 
@@ -29,7 +30,7 @@ export function usePanelWidth(act: string): { width: number; handle: ReactNode }
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       document.body.classList.remove('resizing');
-      localStorage.setItem(KEY, String(now));
+      keep(KEY, String(now));
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
@@ -41,7 +42,7 @@ export function usePanelWidth(act: string): { width: number; handle: ReactNode }
       data-act={act}
       title="Drag to resize · double-click for the usual width"
       onPointerDown={start}
-      onDoubleClick={() => { setWidth(USUAL); localStorage.removeItem(KEY); }}
+      onDoubleClick={() => { setWidth(USUAL); keep(KEY, null); }}
     />
   );
   return { width, handle };

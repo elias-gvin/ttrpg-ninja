@@ -7,7 +7,7 @@ import { ChatIcon, FilesIcon, MicIcon, MicOffIcon, SettingsIcon } from './icons'
 import { TableControls, type TableMenu } from './TableControls';
 import { useTableSettings } from './useTableSettings';
 import { useCallMedia } from './useCallMedia';
-import { loadPrefs, saveIdentity, savePrefs } from '../state/prefs';
+import { keep, loadPrefs, recall, saveIdentity, savePrefs } from '../state/prefs';
 import type { ChatItem } from '../state/chat';
 import { Session, type GmSide, type Phase } from '../state/session';
 import { tighter } from '../rtc/quality';
@@ -64,11 +64,11 @@ interface Props {
 type PanelName = 'chat' | 'settings' | 'files';
 /** Which side panel was open last, per browser. */
 function savedPanel(): PanelName | null {
-  const v = localStorage.getItem('table.panel');
+  const v = recall('table.panel');
   if (v === 'chat' || v === 'settings' || v === 'files') return v;
   if (v === 'none') return null;
   // Before the settings panel existed, only "chat closed" was remembered.
-  return localStorage.getItem('table.chat') === 'closed' ? null : 'chat';
+  return recall('table.chat') === 'closed' ? null : 'chat';
 }
 
 /** Re-render whenever the session reports a change. */
@@ -215,7 +215,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, visible = true, o
   const togglePanel = (name: PanelName, storage = false) => {
     setShowStorage(storage);
     const next = panel === name ? null : name;
-    localStorage.setItem('table.panel', next ?? 'none');
+    keep('table.panel', next ?? 'none');
     if (next === 'files') setFilesWide((loadPrefs().filesSize ?? 'wide') === 'wide' && !showing);
     setPanel(next);
   };
@@ -235,7 +235,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, visible = true, o
     const onKey = (e: KeyboardEvent) => {
       // A picture shown over the panel closes first (its own Esc).
       if (e.key !== 'Escape' || document.querySelector('.overlay')) return;
-      localStorage.setItem('table.panel', 'none');
+      keep('table.panel', 'none');
       setPanel(null);
     };
     window.addEventListener('keydown', onKey);

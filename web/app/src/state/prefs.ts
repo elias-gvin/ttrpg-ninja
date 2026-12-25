@@ -54,6 +54,28 @@ export interface Prefs {
   saveData?: boolean;
 }
 
+type Kept = 'browser' | 'tab';
+const storage = (kept: Kept) => (kept === 'tab' ? sessionStorage : localStorage);
+
+/** One remembered value, or null. A browser that blocks storage has simply forgotten it. */
+export function recall(key: string, kept: Kept = 'browser'): string | null {
+  try {
+    return storage(kept).getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+/** Keeps one value, or forgets it with null. Without storage the choice lasts for this page. */
+export function keep(key: string, value: string | null, kept: Kept = 'browser'): void {
+  try {
+    if (value === null) storage(kept).removeItem(key);
+    else storage(kept).setItem(key, value);
+  } catch {
+    /* private browsing, blocked or full storage */
+  }
+}
+
 const KEY = 'table.prefs.v1';
 const defaults: Prefs = { name: '', names: {}, micOn: true, camOn: true, volumes: {} };
 

@@ -555,6 +555,21 @@ try {
   assert.equal(await page.$('[data-rec=all] audio'), null);
   assert.deepEqual(errors, []);
   console.log('Full table plays a late GM microphone alongside music and honours silent links.');
+
+  // A browser that blocks site storage (strict privacy settings) must still reach the table.
+  const blocked = await browser.newPage();
+  const blockedErrors = [];
+  blocked.on('pageerror', e => blockedErrors.push(e.message));
+  await blocked.setRequestInterception(true);
+  blocked.on('request', r => /^https?:/.test(r.url()) && !r.url().startsWith(base) ? r.abort() : r.continue());
+  await blocked.evaluateOnNewDocument(() => {
+    const denied = () => { throw new DOMException('Storage is blocked', 'SecurityError'); };
+    for (const name of ['getItem', 'setItem', 'removeItem', 'key']) Storage.prototype[name] = denied;
+  });
+  await blocked.goto(base + '#room=blockedstorage&name=Private&fake=1&auto=1');
+  await blocked.waitForSelector('.table .topbar', { timeout: 15_000 });
+  assert.deepEqual(blockedErrors, []);
+  console.log('A browser with blocked storage still joins the table.');
 } finally {
   await browser?.close();
   await server.close();

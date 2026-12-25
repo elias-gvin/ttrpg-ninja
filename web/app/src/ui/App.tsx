@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { parseLink, randomId, type JoinLink } from '../protocol/link';
+import { keep, recall } from '../state/prefs';
 import { GmApp } from './GmApp';
 import { JoinScreen, type JoinResult } from './JoinScreen';
 import { Recorder } from './Recorder';
@@ -10,15 +11,16 @@ type Screen =
   | { at: 'table'; joined: JoinResult }
   | { at: 'left'; reason: LeftReason };
 
+/** For a browser that blocks storage: the ID still has to stay the same between renders. */
+const tabIds = new Map<string, string>();
+
 /** This tab's stream ID: fixed by a personal link, else random and kept across reloads. */
 function tabId(link: JoinLink): string {
   if (link.id) return link.id;
   const key = `table.id.${link.room}.${link.guest ?? ''}`;
-  let id = sessionStorage.getItem(key);
-  if (!id) {
-    id = (link.guest ? `g_${link.guest}_` : 'u') + randomId(9);
-    sessionStorage.setItem(key, id);
-  }
+  const id = tabIds.get(key) ?? recall(key, 'tab') ?? (link.guest ? `g_${link.guest}_` : 'u') + randomId(9);
+  if (!tabIds.has(key)) keep(key, id, 'tab');
+  tabIds.set(key, id);
   return id;
 }
 
