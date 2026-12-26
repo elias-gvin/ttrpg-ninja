@@ -14,7 +14,7 @@ Nothing here is decided by this page. Write the answer under each item. Then mov
 | 4 | Updates come from the development site | Before the first stable release | Reminder |
 | 5 | The release flow was never run | Before the first stable release | Reminder |
 | 6 | Storage rules for copies | Two details | Mostly settled on 26 December |
-| 7 | A game that lost its key | Yes | Open |
+| 7 | A game that lost its key | No | Answered on 26 December: a warning |
 
 Each recommendation below is the reviewer’s. It is a proposal.
 
@@ -85,7 +85,7 @@ Proposed rule: a flag may be on at the development site to be tried. Before a re
 
 **Discussion, 26 December.** The GM agrees in general but does not want a unique link for each guest. B does not need that. The GM’s public key is the same for everybody, so it goes into the one shared guest link, the one spectator link and each OBS link. Guests still share one link, and the GM still approves each visit as today. Links copied before the change keep working without the check, like old personal links do. To get the check, the GM copies the links once more. The only real work is pasting the new addresses into OBS sources.
 
-**Your answer:** Protect the GM for OBS links and for guest and spectator links in the same way, but only if it adds no work for either side, such as copying a recording link every time (GM, 26 December 2026). Built that way: the key is the same for the life of the game.
+**Your answer:** Protect the GM for OBS links and for guest and spectator links in the same way, but only if it adds no work for either side, such as copying a recording link every time (GM, 26 December 2026). Built that way: the key is the same for the life of the game. The GM also agreed to close the remaining gap, the GM’s screen share and music, which pages still find by name.
 
 ## 4. Updates come from the development site
 
@@ -156,4 +156,4 @@ Proposed rule: a flag may be on at the development site to be tried. Before a re
 
 The plain alternative costs less: back up the game folder, and after a disaster send new links, which takes a few minutes for a small group. The reviewer’s proposal stays A with B, and records “all keys from one recovery phrase” as a later wish if the GM wants it. If the GM meant something else, such as players typing a password to accept a new GM, that is choice C with a password and has the same weakness.
 
-**Your answer:**
+**Your answer:** A warning is enough (GM, 26 December 2026). No password.
