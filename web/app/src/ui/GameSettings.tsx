@@ -178,6 +178,12 @@ export function GameSettings(p: Props) {
               The folder <span className="mono">games/{m.folder}/</span> holds the game “{m.name}”, but it must be named <span className="mono">{m.id}</span>. Rename the folder, then reload the page.
             </div>
           ))}
+          {game?.rekeyed && !creating && !readOnly && (
+            <div className="banner bad" role="alert" data-rekeyed>
+              <strong>This game has a new key.</strong> Its file had none on {new Date(game.rekeyed).toLocaleDateString()}, so a new one was made. Links you sent earlier may not accept this page as the GM. Copy every link again and send it out, also to OBS.
+              {' '}<button className="quiet" data-act="rekeyed-ok" onClick={() => void p.onSave({ ...game, rekeyed: undefined })}>I have sent new links</button>
+            </div>
+          )}
           {readOnly && (
             <div className="banner">
               {store.readOnly ? `This folder was saved by a newer version of the app (format ${store.formatVersion}).` : 'This game was saved by a newer version of the app.'} It is shown read-only here so nothing gets damaged. Reload the page to get the current version.

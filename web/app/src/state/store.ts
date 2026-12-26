@@ -266,8 +266,11 @@ export class Store {
           games.push(current);
           continue;
         }
+        // A game made here gets its key when it is first saved. A file without one lost it
+        // (an old backup, a repair by hand): the key made now is another one, and the GM must know.
+        if (!game.access) current.rekeyed = new Date().toISOString();
         // Persist newly issued keys before exposing the first usable invitation.
-        games.push(await this.persist(current, linksChanged(game, current)));
+        games.push(await this.persist(current, linksChanged(game, current) || !game.access));
       }
     }
     return games.sort((a, b) => a.createdAt.localeCompare(b.createdAt));

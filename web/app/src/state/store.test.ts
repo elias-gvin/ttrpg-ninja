@@ -117,6 +117,19 @@ describe('folders and games saved by a newer app', () => {
     expect(disk).toEqual({ writes: 0, removed: 0, made: 0 });
   });
 
+  it('marks a game found without its key, so the GM is told that earlier links stopped working', async () => {
+    const { dir, disk } = folder(game(1));
+    const store: Store = Reflect.construct(Store, [dir, { formatVersion: 1 }, false]);
+    const [found] = await store.listGames();
+    expect(found.access?.pin).toHaveLength(87);
+    expect(Date.parse(found.rekeyed!)).toBeGreaterThan(0);
+    expect(disk.writes).toBe(1);
+    // A game that still has its key is neither marked nor rewritten.
+    const kept = folder({ ...found, formatVersion: 1, rekeyed: undefined });
+    const [same] = await (Reflect.construct(Store, [kept.dir, { formatVersion: 1 }, false]) as Store).listGames();
+    expect([same.rekeyed, same.access?.pin, kept.disk.writes]).toEqual([undefined, found.access!.pin, 0]);
+  });
+
   it('applies the same rule to one newer game in a current folder', async () => {
     const { dir, disk } = folder(game(99));
     const store: Store = Reflect.construct(Store, [dir, { formatVersion: 1 }, false]);

@@ -93,6 +93,11 @@ export interface Game {
   players: Player[];
   guestLinks: GuestLink[];
   createdAt: string;
+  /**
+   * When this game was found on disk without its key and got a new one. Links sent with
+   * the earlier key do not accept this page as the GM, so the GM is told until dismissed.
+   */
+  rekeyed?: string;
 }
 
 /** Folder-safe name: letters and digits of any alphabet, the rest becomes "-". */

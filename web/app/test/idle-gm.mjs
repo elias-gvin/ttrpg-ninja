@@ -1013,6 +1013,24 @@ try {
   await (await other.waitForSelector('[data-act=moved-ok]')).click();
   await other.waitForSelector('[data-act=start-session]:enabled');
   assert.equal(await other.evaluate(() => localStorage.getItem('table.gm.live')), null);
+  // A game file that lost its key gets a new one. The GM is told that earlier links stopped working, until dismissed.
+  await other.evaluate(async id => {
+    const games = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('table-test')).getDirectoryHandle('games');
+    const file = await (await games.getDirectoryHandle(id)).getFileHandle('game.json');
+    const { access, ...game } = JSON.parse(await (await file.getFile()).text());
+    const out = await file.createWritable();
+    await out.write(JSON.stringify(game));
+    await out.close();
+  }, savedGame.id);
+  await other.reload();
+  assert.match(await (await other.waitForSelector('[data-rekeyed]')).evaluate(el => el.innerText), /new key/);
+  await other.waitForSelector(player, { visible: true });
+  assert.notEqual(param(await other.$eval(player, el => el.dataset.link), 'pin'), pin);
+  await other.click('[data-act=rekeyed-ok]');
+  await other.waitForSelector('[data-rekeyed]', { hidden: true });
+  await other.reload();
+  await other.waitForSelector(player, { visible: true });
+  assert.equal(await other.$('[data-rekeyed]'), null);
   // A link cut short on the way says so. It does not show the GM's start page.
   const cut = await localPage(features, machine);
   await cut.goto(sharedLinks.find(url => /pin=[\w-]+$/.test(url)).slice(0, -5));
@@ -1021,6 +1039,7 @@ try {
   assert.deepEqual(errors, []);
   console.log('Shared links carry the GM’s key. The saved game file opens the same game and links on another machine, only from a folder named after it.');
   console.log('A GM page that takes the table over carries on with the running session. The page that gave it up leaves and says so.');
+  console.log('A game file without its key gets a new one, and the GM is told to send new links.');
 
   // A game saved by a newer app is shown, not played or changed. Other games stay usable.
   await page.evaluate(async () => {
