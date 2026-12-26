@@ -19,6 +19,8 @@ Where legacy GM-hosted files are available, open **Import from GM** to bring ove
 
 ## Sync across devices
 
+Peer sync is currently switched off. Your files exist only in the folder or browser you chose, and **Files & Storage** says so. Keep your own copy of anything important. **Send a copy** still works.
+
 Where peer sync is enabled, **Sync my files** is on by default for a permanent player and **Store copies for others** is on by default for the GM. Review both under **Files & Storage**. Syncing your own collection and volunteering storage for other seats are independent choices. Disabling sync still allows direct handouts.
 
 A saved file has finished writing locally. A queued copy is still waiting on the sender, a delivered copy has reached its recipient, and a replica is an additional confirmed revision. If no host is available, a new device may show the collection as unavailable. Preserve both versions if you encounter a conflict. Low bandwidth mode pauses automatic transfers and lets you allow sync briefly. Export important work before changing browser profiles or clearing site data.

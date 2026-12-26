@@ -198,7 +198,7 @@ export function GameSettings(p: Props) {
                 <PrivateMessages game={game} readOnly={readOnly} onSave={p.onSave} />
               </Card>
 
-              <Card id="files" sub="Send a copy works even with peer sync off.">
+              <Card id="files" sub={features.peerSync ? 'Send a copy works even with peer sync off.' : undefined}>
                 <GmStorage key={game.id} store={store} game={game} readOnly={readOnly} session={liveHere ? p.session : null} />
               </Card>
 

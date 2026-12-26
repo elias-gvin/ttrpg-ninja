@@ -42,7 +42,7 @@ The board keeps a local recovery draft until the folder write succeeds. If the d
 
 [public/config.js](public/config.js) is a public script read on page load. Serve it with revalidation, keep secrets out of it and reload all participants and OBS sources between games after a protocol update.
 
-The checked-in configuration enables peer sync, the optional [Chromium music extension](../chromium-music/README.md) integration, temporary board annotations, adaptive bitrate and changes to active OBS streams. Browser recording and SFU are off. Recording still requires individual consent when enabled. The [feature flags](../codex-docs/technology.md#feature-flags) describe fallback values when keys are absent. An [optional camera relay](../codex-docs/relay.md) also needs configured endpoints.
+The checked-in configuration enables the optional [Chromium music extension](../chromium-music/README.md) integration, temporary board annotations, adaptive bitrate and changes to active OBS streams. Peer sync, browser recording and SFU are off. Recording still requires individual consent when enabled. The [feature flags](../codex-docs/technology.md#feature-flags) describe fallback values when keys are absent. An [optional camera relay](../codex-docs/relay.md) also needs configured endpoints.
 
 ## Code map
 

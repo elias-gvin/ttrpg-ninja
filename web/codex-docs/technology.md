@@ -42,13 +42,13 @@ These questions reflect the earlier design discussion. [Delivery notes](delivery
 
 **GM request E06.** Gate SFU, limited board editing and other risky functionality separately. Availability now comes from [public/config.js](../app/public/config.js) at page load. See [current controls and limits](round-two.md) and [configuring the optional SFU](relay.md).
 
-The checked-in configuration enables peer sync, the optional Chromium music integration, board annotations, adaptive bitrate and live stream reconfiguration. Browser recording and SFU remain off. The table below describes the fallback when a flag is missing.
+The checked-in configuration enables the optional Chromium music integration, board annotations, adaptive bitrate and live stream reconfiguration. Peer sync, browser recording and SFU remain off. The table below describes the fallback when a flag is missing.
 
 | Deployment flag | Fallback | Risk and boundary when disabled |
 | --- | --- | --- |
 | `sfu` | Off | External media routing, privacy and server dependency. No SFU client, discovery or publication. Direct WebRTC and its normal connectivity services remain available. |
 | `boardAnnotations` | Off | Concurrent writes and accidental damage to a scene. Keep GM editing, ordinary viewing and grid synchronization independent. |
-| `peerSync` | On | By default the GM stores copies and permanent players sync their own files. Disabling the feature stops replica exchange. Local files, manual Send a copy and existing stored data survive. |
+| `peerSync` | Off | Switched off on 26 December 2026 ([F13](wishes.md#peer-sync-switched-off-on-26-december-2026)): its rules for deleted files, full storage and edits confused the GM, and removal is under consideration (F14). While off, no replica is exchanged and the app says that files are not backed up anywhere. Local files, manual Send a copy and existing stored data survive. When on, the GM stores copies by default and permanent players sync their own files. |
 | `musicExtension` | Off | A song or cover can reveal spoilers. Disabling the flag removes the GM extension input and hides incoming metadata. The existing music menu still works. See the [extension guide](../chromium-music/README.md). |
 | `browserRecording` | Off | No recording controls, local capture or clip transfers. Re-enable on the same origin to access existing clips. OBS and game logs remain independent. |
 | `adaptiveBitrate` | Off for the new allocator | A new bandwidth policy can starve speech or oscillate. The shared budget backs off only when most outgoing connections are strained, so one slow viewer does not reduce video for the rest. Preserve the existing profiles, Auto, browser adaptation and Low bandwidth mode. |

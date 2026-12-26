@@ -13,6 +13,17 @@ function message(e: unknown) {
   return e instanceof Error ? e.message : 'Something went wrong. Please try again.';
 }
 
+/**
+ * While peer sync is switched off, a person's files exist in one place only.
+ * The app says so where the person chooses that place and where they manage it.
+ */
+export function NoBackup({ where = 'on this device' }: { where?: string }) {
+  if (features.peerSync) return null;
+  return <p className="banner no-backup" role="note" data-no-backup>
+    <strong>Your files are not backed up anywhere.</strong> They exist only {where}. Keep your own copy of anything important.
+  </p>;
+}
+
 export function LocationChoice({ storage, syncMine, done }: { storage: PersonalFiles; syncMine?: boolean; done: (changed: boolean) => void }) {
   const [change, setChange] = useState<StorageChange<void>>();
   const choose = async (mode: Parameters<PersonalFiles['choose']>[0]) => {
@@ -26,6 +37,7 @@ export function LocationChoice({ storage, syncMine, done }: { storage: PersonalF
       <b>{storage.host ? 'Change storage' : 'Where should your files live?'}</b>
       {storage.host && <span>Choose a location, then decide whether to copy your files.</span>}
       {syncMine && <span>Peer sync is on. The GM and other players who store copies can read synced files. You can turn it off in File settings.</span>}
+      {!storage.host && <NoBackup />}
       {storage.needsPermission && <button className="primary" disabled={storage.busy} onClick={() => void choose('reconnect')}>Reconnect {storage.location}</button>}
       <button className={storage.canPick && !storage.needsPermission ? 'primary' : ''} data-act="files-folder"
         disabled={!storage.canPick || storage.busy} onClick={() => void choose('folder')}>Choose folder…</button>
@@ -159,7 +171,12 @@ export function SyncOptions({ session, scope }: { session: Session | null; scope
   const [error, fail] = useState('');
   const [, update] = useState(0);
   useLayoutEffect(() => session?.subscribe(() => update(n => n + 1)), [session]);
-  if (!features.peerSync || (!sync && !scope)) return null;
+  if (!features.peerSync) {
+    const mine = session?.personal;
+    if (mine?.host) return <NoBackup where={mine.inBrowser ? 'in this browser on this device' : `in the folder ${mine.location} on this device`} />;
+    return scope ? <NoBackup where="in your game folder on this device" /> : null;
+  }
+  if (!sync && !scope) return null;
   const prefs = !sync && scope ? syncPreferences(scope, 'gm') : undefined;
   const { mine, host, last } = (sync ?? prefs!).flags;
   function set(key: 'mine' | 'host', value: boolean) {

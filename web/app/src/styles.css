@@ -135,6 +135,7 @@ input, select {
 .topbar .game { font-size: 15px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
 .banner { margin: 0 12px 8px; padding: 8px 12px; border-radius: 8px; background: var(--warn-bg); border: 1px solid var(--warn-line); color: var(--warn-text); }
 .log-error { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); z-index: 100; width: min(94vw, 600px); }
+.banner.no-backup { margin: 0; font-size: 13px; line-height: 1.45; }
 .banner.bad { background: var(--bad-bg); border-color: var(--bad-line); color: var(--bad-text); }
 /* A hint or empty-state line (GM, 2026-12-19 09:13): one muted style, always inside the area
    it speaks about and centred in that area's free space, never on an edge or over a tile. */

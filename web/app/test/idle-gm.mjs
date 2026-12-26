@@ -46,13 +46,14 @@ try {
     args: process.env.NO_SANDBOX ? ['--no-sandbox'] : [],
   });
   const errors = [];
-  const features = { boardAnnotations: true, adaptiveBitrate: true, liveStreamReconfiguration: true };
-  const localPage = async () => {
-    const page = await browser.newPage();
+  // Peer sync is switched off on the site. Its steps here keep it working behind the flag.
+  const features = { peerSync: true, boardAnnotations: true, adaptiveBitrate: true, liveStreamReconfiguration: true };
+  const localPage = async (flags = features, from = browser) => {
+    const page = await from.newPage();
     page.on('pageerror', e => errors.push(e.message));
     await page.setRequestInterception(true);
     page.on('request', r => r.url() === base + 'config.js'
-      ? r.respond({contentType:'text/javascript',body:`window.tableConfig=${JSON.stringify({features})};`})
+      ? r.respond({contentType:'text/javascript',body:`window.tableConfig=${JSON.stringify({features: flags})};`})
       : /^https?:/.test(r.url()) && !r.url().startsWith(base) ? r.abort() : r.continue());
     return page;
   };
@@ -878,6 +879,32 @@ try {
   console.log('Resetting links closes the running table.');
 
   const invitation = await link();
+  // With peer sync off, as on the site, both roles are told that nothing else holds their files.
+  const unsynced = { ...features, peerSync: false };
+  const gmOff = await localPage(unsynced);
+  await gmOff.goto(base + '#store=test&fake=1');
+  await gmOff.waitForSelector('[data-anchor=files] [data-no-backup]', { visible: true });
+  assert.match(await gmOff.$eval('[data-anchor=files] [data-no-backup]', el => el.innerText), /not backed up anywhere.*in your game folder/s);
+  assert.equal(await gmOff.$('[data-sync]'), null);
+  await gmOff.close();
+  // A new device: the note is there when the place is chosen and stays in the file settings.
+  const fresh = await browser.createBrowserContext();
+  const playerOff = await localPage(unsynced, fresh);
+  await playerOff.evaluateOnNewDocument(() => { delete window.showDirectoryPicker; });
+  await playerOff.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
+  await playerOff.goto(invitation + '&fake=1&auto=1');
+  await playerOff.waitForSelector('[data-act=files-toggle]', { visible: true });
+  await playerOff.tap('[data-act=files-toggle]');
+  await playerOff.waitForSelector('[data-storage] [data-no-backup]', { visible: true });
+  await playerOff.tap('[data-act=files-browser]');
+  await playerOff.waitForSelector('[data-act=file-settings]:enabled', { visible: true });
+  await playerOff.tap('[data-act=file-settings]');
+  await playerOff.waitForSelector('[data-set=files] [data-no-backup]', { visible: true });
+  assert.match(await playerOff.$eval('[data-set=files] [data-no-backup]', el => el.innerText), /not backed up anywhere.*in this browser on this device/s);
+  assert.equal(await playerOff.$('[data-sync], [data-storage] [data-no-backup]'), null);
+  await fresh.close();
+  assert.deepEqual(errors, []);
+  console.log('With peer sync off, the GM and a player are told their files are not backed up anywhere.');
   await page.evaluate(async () => {
     const root = await navigator.storage.getDirectory();
     const source = await root.getDirectoryHandle('table-test');

@@ -128,6 +128,7 @@ These describe desired behavior. Implementation and verification are separate.
 - Copy only into an empty workspace or empty seat subfolder to avoid merging different campaigns or overwriting newer edits. Keep the previous location active until copying succeeds. A failed transfer can leave a partial destination. Report it and keep the originals intact.
 - Use limited local Markdown recovery snapshots. Leave Git entirely to the user. Snapshot frequency, retention, conflict UI and deleted-file recovery details remain open.
 - **2026-12-20.** When [peer synchronization](decentralization.md#optional-file-synchronization) is available, the GM starts with storage for others enabled and permanent players start with personal sync enabled. This replaces the earlier default of both switches off. Respect each saved choice. A confirmed transfer is still required before reporting a copy exists.
+- **2026-12-26.** Peer synchronization is switched off for now ([F13](wishes.md#peer-sync-switched-off-on-26-december-2026)). The GM could not predict what it does with deleted, edited or refused files. Each person’s files exist only in the folder or browser they chose, and the app says so. Send a copy stays. Removing the feature (F14), a cloud drive as storage (F15) and export from browser storage (F16) are recorded as wishes. The 2026-12-20 defaults apply again only if the flag is turned back on.
 
 ### Live chat and queued copies · agreed
 

@@ -6,12 +6,13 @@ vi.mock('./rtc/room', () => ({ Room: class { peers = new Map(); } }));
 describe('deployment availability', () => {
   it('preserves established paths and only opts into experiments explicitly', () => {
     expect(readFeatures()).toEqual({
-      peerSync: true, browserRecording: false, musicExtension: false, boardAnnotations: false,
+      peerSync: false, browserRecording: false, musicExtension: false, boardAnnotations: false,
       adaptiveBitrate: false, liveStreamReconfiguration: false, sfu: false,
     });
     expect(readFeatures({ musicExtension: true }).musicExtension).toBe(true);
+    expect(readFeatures({ peerSync: true }).peerSync).toBe(true);
     expect(readFeatures({ sfu: true }).sfu).toBe(true);
-    expect(readFeatures(JSON.parse('{"sfu":"true","peerSync":"false"}'))).toMatchObject({ sfu: false, peerSync: false });
+    expect(readFeatures(JSON.parse('{"sfu":"true","peerSync":"true"}'))).toMatchObject({ sfu: false, peerSync: false });
   });
 
   it('requires an explicit browser recording opt-in, including on older deployments', () => {

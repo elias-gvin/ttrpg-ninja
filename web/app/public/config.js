@@ -6,7 +6,8 @@ window.tableConfig = {
   // Optional HTTPS project or issue page and plain email address.
   feedback: { url: '', email: '' },
   features: {
-    peerSync: true,
+    // Off for now: its rules for deleted files, full storage and edits need a decision first.
+    peerSync: false,
     browserRecording: false,
     // Requires an explicit share from the optional GM extension.
     musicExtension: true,
