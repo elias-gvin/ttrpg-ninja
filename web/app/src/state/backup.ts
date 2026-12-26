@@ -9,7 +9,7 @@
 import { MAX_FILES, MAX_LISTED, MAX_SHARED_BYTES, allowed, sameName, type FileEntry } from './files';
 import type { BackupArea, BackupFolder } from './backupFolder';
 import { BackupChannel, PAGE } from './backupChannel';
-import { compareFiles, emptyComparison, listing, type Conflict } from './backupPlan';
+import { compareFiles, emptyComparison, listing, type Collection, type Conflict } from './backupPlan';
 import { LocalData } from './localData';
 import { Transfers, digest, validBlock, type Block } from './transfer';
 
@@ -397,16 +397,18 @@ export class Backup {
   get error() { return [this.preferenceError, this.actionError, this.scanError].filter(Boolean).join(' '); }
   off = false;
   limit?: Limit;
-  bytes = 0;
-  skipped: string[] = [];
-  private total = 0;
+  private remote = listing([]);
+  private approved = new Map<string, Conflict>();
+  get bytes() { return this.comparison.bytes; }
+  get skipped() { return this.comparison.skipped; }
+  get older() { return this.comparison.older; }
+  private get total() { return this.comparison.total; }
   readonly refused = new Map<string, 'space' | 'name' | 'failed'>();
   private comparison = emptyComparison();
   get conflicts() { return this.comparison.conflicts; }
   get missing() { return this.comparison.missing; }
   get gone() { return this.comparison.gone; }
   get confirmed() { return this.comparison.confirmed; }
-  older: Entry[] = [];
 
   constructor(private scope: string, private io: ClientIO) {
     this.key = backupChoice(scope).key;
@@ -468,11 +470,11 @@ export class Backup {
     this.recovery = [];
     this.versions.clear();
     this.refused.clear();
-    this.scanAt = this.listedAt = this.bytes = this.total = 0;
+    this.scanAt = this.listedAt = 0;
     this.limit = undefined;
     this.comparison = emptyComparison();
-    this.older = [];
-    this.skipped = [];
+    this.remote = listing([]);
+    this.approved.clear();
     this.off = false;
     this.scanError = '';
     this.report = { kind: 'idle', detail: '' };
@@ -494,7 +496,8 @@ export class Backup {
   localChange(...names: string[]) {
     for (const name of names) this.versions.delete(name);
     this.revision++;
-    this.listedAt = this.scanAt = this.comparison.confirmed = 0;
+    this.listedAt = this.scanAt = 0;
+    this.comparison = emptyComparison();
     if (this.flags.on) this.report = { kind: 'checking', detail: 'Checking the backup…' };
     this.io.changed();
   }
@@ -538,16 +541,28 @@ export class Backup {
     try {
       if (!gm) {
         this.limit = undefined;
-        this.comparison.confirmed = this.listedAt = 0;
+        this.comparison = emptyComparison();
+        this.listedAt = 0;
         if (!mode) throw new Error('The GM is not at the table. Try again when they are.');
         this.report = { kind: 'waiting', detail: 'Waiting for GM.' };
         return;
       }
       if (!this.io.ready()) throw new Error('File storage is busy. Try again.');
       if (mode) return await this.scan(gm, mode, connected);
-      for (const job of this.recovery) {
-        if (!connected()) throw new Error('Recovery interrupted. Try again.');
-        await this.restoreOne(gm, job, connected);
+      try {
+        for (const job of this.recovery) {
+          if (!connected()) throw new Error('Recovery interrupted. Try again.');
+          await this.restoreOne(gm, job, connected);
+        }
+      } finally {
+        // Even a partially completed restore changes the folder. Refresh once,
+        // without another GM request or granting any upload permission.
+        if (connected()) {
+          const revision = this.revision;
+          const current = () => connected() && revision === this.revision;
+          const local = await this.localFiles(current);
+          if (local && current()) this.compare(local);
+        }
       }
     } catch (e) {
       if (this.active !== token) return;
@@ -583,10 +598,14 @@ export class Backup {
     const unchanged = files.length === this.total && versions.size === this.versions.size &&
       [...versions].every(([name, v]) => this.versions.get(name) === v);
     this.versions = versions;
-    this.total = files.length;
-    this.bytes = [...versions.values()].reduce((n, v) => n + v.bytes, 0);
-    this.skipped = files.filter(f => !versions.has(f.name)).map(f => f.name);
     return { files, versions, unchanged };
+  }
+
+  private compare(local: Collection, bases?: ReadonlyMap<string, string>) {
+    const plan = compareFiles(local, this.remote, bases, this.approved);
+    this.approved = plan.approved;
+    this.comparison = plan.result;
+    return plan;
   }
 
   private async scan(gm: string, mode: Scan, connected: () => boolean) {
@@ -598,21 +617,18 @@ export class Backup {
     this.scanError = '';
     this.listedAt = 0;
     this.report = { kind: 'checking', detail: 'Checking the backup…' };
-    this.comparison.confirmed = 0;
     this.refused.clear();
     this.io.changed();
     const reply = await this.channel.index(gm);
     if (!current()) return;
     this.limit = reply.limit;
     this.off = !!reply.off;
-    const remote = listing(reply.files);
+    this.remote = listing(reply.files);
     const writable = mode !== 'check' && this.canUpload;
     const bases = this.bases;
     const agreements = writable ? await bases.snapshot() : undefined;
     if (!current()) return;
-    const plan = compareFiles(local, remote, agreements, this.comparison.approved);
-    this.comparison = plan.result;
-    this.older = [...remote.older.values()];
+    const plan = this.compare(local, agreements);
     for (const [name, hash] of plan.agreements) {
       if (!current()) return;
       if (hash) await bases.put(name, hash);
@@ -623,7 +639,7 @@ export class Backup {
     if (!writable) {
       this.listedAt = this.off ? Date.now() : 0;
       this.report = { kind: 'idle', detail: this.off ? 'The GM takes no backups in this game.'
-        : remote.files.size ? 'Checked the GM backup.' : 'No current files in the GM backup.' };
+        : this.remote.files.size ? 'Checked the GM backup.' : 'No current files in the GM backup.' };
       return;
     }
     if (mode !== 'upload' && this.paused && waiting) {
@@ -633,6 +649,7 @@ export class Backup {
     }
 
     for (const f of plan.drops) {
+      if (!current() || this.requested) return;
       // A restore or external edit could have filled the gap since the scan.
       const here = await this.io.list();
       if (!current() || here.length >= MAX_LISTED || here.some(v => sameName(v.name, f.name))) return;
@@ -641,8 +658,7 @@ export class Backup {
       if (!current()) return;
       const updated = listing(answer.files);
       if (updated.files.has(f.name)) { this.listedAt = this.scanAt = 0; return; }
-      this.comparison.gone = updated.gone.filter(g => local.versions.get(g.name)?.hash !== g.hash);
-      remote.older = updated.older;
+      this.remote = updated;
       await bases.remove(f.name);
     }
     for (const { file, base } of plan.uploads) {
@@ -650,7 +666,7 @@ export class Backup {
       const ack = await this.upload(gm, file, base, current);
       // A newer edit invalidates the plan, but the GM still saved this version.
       if (ack?.op === 'saved' && bases === this.bases) {
-        this.comparison.approved.delete(file.name);
+        this.approved.delete(file.name);
         await bases.put(file.name, file.hash);
       }
       if (!ack || !current()) return;
@@ -661,12 +677,12 @@ export class Backup {
         continue;
       }
       if (ack.op !== 'saved') return;
-      const previous = remote.files.get(file.name);
-      if (previous) remote.older.set(file.name, { ...previous, state: 'old' });
-      this.comparison.confirmed++;
+      const previous = this.remote.files.get(file.name);
+      if (previous) this.remote.older.set(file.name, { ...previous, state: 'old' });
+      this.remote.files.set(file.name, file);
     }
     if (!current()) return;
-    this.older = [...remote.older.values()];
+    if (waiting) this.compare(local, agreements);
     this.finishScan();
   }
 
@@ -701,7 +717,7 @@ export class Backup {
     } else if (this.conflicts.length) {
       const n = this.conflicts.length;
       this.report = { kind: 'partial', detail: `${n} ${n === 1 ? 'file differs' : 'files differ'} from the backup. Choose which version to keep.` };
-    } else if (this.skipped.length) {
+    } else if (this.confirmed < this.total) {
       this.report = { kind: 'partial', detail: this.confirmed + ' of ' + this.total + ' files backed up.' };
     } else if (!this.total) {
       this.report = { kind: 'idle', detail: 'No files to back up yet.' };
@@ -727,15 +743,14 @@ export class Backup {
     if (!connected()) throw new Error('Recovery interrupted. Try again.');
     const saved = job.then === 'replace' ? (await this.io.replace(name, blob, job.expected.at), name) : await this.io.save(name, blob);
     if (!connected()) return;
-    if (!state) this.comparison.missing = this.missing.filter(f => f.name !== name);
+    this.versions.delete(saved);
     if (job.then === 'both') {
       await this.bases.remove(name);
-      if (connected() && job.conflict && this.canUpload) this.comparison.approved.set(name, job.conflict);
+      if (connected() && job.conflict && this.canUpload) this.approved.set(name, job.conflict);
     } else if (!state && saved === name) {
       await this.bases.put(name, hash);
     }
     if (!connected()) return;
-    if (job.then !== 'copy') this.comparison.conflicts = this.conflicts.filter(c => c.name !== name);
     this.report = { kind: 'idle', detail: 'Restored ' + saved };
   }
 
@@ -760,7 +775,7 @@ export class Backup {
     if (which === 'theirs') return this.want({ entry: conflict.theirs, then: 'replace', expected: conflict.mine });
     if (which === 'both') return this.want({ entry: conflict.theirs, then: 'both', conflict: this.canUpload ? conflict : undefined });
     if (!this.canUpload) return;
-    this.comparison.approved.set(name, conflict);
+    this.approved.set(name, conflict);
     this.localChange(name);
     this.requested ??= 'auto';
     void this.start();

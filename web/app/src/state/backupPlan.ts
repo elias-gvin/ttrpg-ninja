@@ -18,9 +18,8 @@ export function listing(entries: Entry[]) {
 }
 
 export const emptyComparison = () => ({
+  total: 0, bytes: 0, skipped: [] as string[], older: [] as Entry[],
   conflicts: [] as Conflict[], missing: [] as Version[], gone: [] as Entry[], confirmed: 0,
-  // A choice applies only to the exact pair the player saw, never to a later edit or deletion.
-  approved: new Map<string, Conflict>(),
 });
 
 /** A missing name means deletion only after this location confirmed that exact version.
@@ -30,15 +29,21 @@ export function compareFiles(local: Collection, remote: ReturnType<typeof listin
   const names = new Set(local.files.map(f => nameKey(f.name)));
   const uploads: { file: Version; base?: string }[] = [], drops: Version[] = [];
   const result = emptyComparison();
+  // A choice applies only to the exact pair the player saw.
+  const approved = new Map<string, Conflict>();
+  result.total = local.files.length;
+  result.skipped = local.files.filter(f => !local.versions.has(f.name)).map(f => f.name);
+  result.older = [...remote.older.values()];
   const agreements = new Map<string, string | undefined>();
   for (const [name, file] of local.versions) {
+    result.bytes += file.bytes;
     const theirs = remote.files.get(name);
     const choice = choices?.get(name);
-    if (choice && choice.mine.hash === file.hash && choice.theirs.hash === theirs?.hash) result.approved.set(name, choice);
+    if (choice && choice.mine.hash === file.hash && choice.theirs.hash === theirs?.hash) approved.set(name, choice);
     if (theirs?.hash === file.hash) {
       result.confirmed++;
       if (bases && bases.get(name) !== file.hash) agreements.set(name, file.hash);
-    } else if (theirs && (!bases || (bases.get(name) !== theirs.hash && !result.approved.has(name)))) {
+    } else if (theirs && (!bases || (bases.get(name) !== theirs.hash && !approved.has(name)))) {
       result.conflicts.push({ name, mine: file, theirs });
     } else if (bases) {
       uploads.push({ file, base: theirs?.hash });
@@ -57,5 +62,5 @@ export function compareFiles(local: Collection, remote: ReturnType<typeof listin
       agreements.set(f.name, undefined);
     }
   }
-  return { result, uploads, drops, agreements };
+  return { result, uploads, drops, agreements, approved };
 }

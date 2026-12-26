@@ -129,6 +129,55 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe('backup to the GM', () => {
+  it('updates restore capacity and recovery choices after a restore with uploads off', async () => {
+    const t = table();
+    await t.device({ 'Sheet.md': 'one' }).done();
+    const laptop = t.device();
+    laptop.backup.set(false);
+    laptop.sit();
+    await until('missing file', () => laptop.backup.missing.length === 1);
+    laptop.backup.restoreAll();
+    await until('restored', () => !laptop.backup.busy);
+    expect(laptop.backup.restoreSlots).toBe(MAX_FILES - 1);
+    expect(laptop.backup.missing).toEqual([]);
+    expect(laptop.backup.confirmed).toBe(1);
+    expect(laptop.backup.flags.on).toBe(false);
+  });
+
+  it('offers only the remaining files when recovery fails partway with uploads off', async () => {
+    const t = table();
+    await t.device({ 'A.md': 'one', 'B.md': 'two' }).done();
+    const laptop = t.device();
+    laptop.backup.set(false);
+    laptop.sit();
+    await until('two offered', () => laptop.backup.missing.length === 2);
+    const read = t.folder.read.bind(t.folder);
+    t.folder.read = async (seat, area, name) => {
+      if (area === '' && name === 'B.md') throw new Error('Drive unavailable');
+      return read(seat, area, name);
+    };
+    laptop.backup.restoreAll();
+    await until('partial restore', () => !laptop.backup.busy);
+    expect(laptop.backup.error).toBeTruthy();
+    expect(laptop.backup.missing.map(f => f.name)).toEqual(['B.md']);
+    t.folder.read = read;
+    laptop.backup.restoreAll();
+    await until('retry', () => !laptop.backup.busy);
+    expect(laptop.texts()).toEqual({ 'A.md': 'one', 'B.md': 'two' });
+    expect(laptop.backup.error).toBe('');
+  });
+
+  it('does not present a stale conflict when the local file was edited after comparison', async () => {
+    const t = table();
+    await t.device({ 'Sheet.md': 'remote' }).done();
+    const laptop = t.device({ 'Sheet.md': 'local' });
+    laptop.sit();
+    await until('conflict', () => laptop.backup.conflicts.length === 1);
+    laptop.write('Sheet.md', 'new edit');
+    laptop.backup.localChange('Sheet.md');
+    expect(laptop.backup.conflicts).toEqual([]);
+  });
+
   it('copies a player’s files into the seat’s folder as ordinary files and says when', async () => {
     const t = table();
     const ann = t.device({ 'Sheet.md': '# Ann', 'Map.png': 'pixels' });
