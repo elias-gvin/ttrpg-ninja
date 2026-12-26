@@ -30,7 +30,7 @@ import { allowed, FILE_ERRORS, kindOf, MAX_LISTED, MAX_PICTURE_BYTES, sentMax, v
 // 8: seat files are local. Only legacy imports use the GM's file service.
 // 9: presence and an active session are independent. Never interpret idle as live play.
 // 11: the archive feed carries versioned music observations instead of inferred replays.
-// 12: a page with a personal link greets the GM only after the GM's page proved the pinned key.
+// 12: a page whose invitation carries the GM's key greets the GM only after the GM's page proved it.
 //     An older GM page would never answer, and the player would wait with no hint to reload.
 export const PROTOCOL = 12;
 
@@ -138,7 +138,7 @@ export type AccessMsg = Base & (
   | { t: 'proof'; nonce: string; signature: string; rule: SeatRule; name: string }
   | { t: 'rules'; rules: SeatRule[] }
 );
-/** The GM's answer to a challenge: the nonce signed by the key pinned in personal links. */
+/** The GM's answer to a challenge: the nonce signed by the key that invitations carry. */
 export interface GmProofMsg extends Base { t: 'gmProof'; nonce: string; signature: string }
 export interface TableState { startedAt: number | null; closed: number; gmAt: number }
 export interface PresenceMsg extends Base, TableState { t: 'presence'; name: string; chatReceipts?: true }

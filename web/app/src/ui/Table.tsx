@@ -1,7 +1,7 @@
 import { DevicePreview } from './Pickers';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { buildLink, type JoinLink } from '../protocol/link';
+import { buildLink, credentials, type JoinLink } from '../protocol/link';
 import { wakeBell } from '../rtc/bell';
 import { ChatIcon, FilesIcon, MicIcon, MicOffIcon, SettingsIcon } from './icons';
 import { TableControls, type TableMenu } from './TableControls';
@@ -87,9 +87,9 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, visible = true, o
   const session = useMemo(
     () => new Session({
       room: link.room, password: joined.password, id, name: joined.name, avatar: joined.avatar,
-      gmId: link.gm, key: link.key, pin: link.pin, proof: link.proof, seatSecret: link.seatSecret,
+      ...credentials(link),
       saveData: joined.saveData, receive: tighter(link.receive, loadPrefs().receiveLimit),
-      sendLimit: loadPrefs().sendLimit, guest: link.guest, watch: link.role === 'watch', gm, start, lastSeen, startedAt, history, saveLog, board, fake: link.fake,
+      sendLimit: loadPrefs().sendLimit, watch: link.role === 'watch', gm, start, lastSeen, startedAt, history, saveLog, board, fake: link.fake,
     }),
     // One session object for the life of this screen.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -377,7 +377,7 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, visible = true, o
       {room.status === 'failed' && <div className="banner bad">Could not reconnect to the room. <button className="quiet" onClick={() => location.reload()}>Reload</button></div>}
       {room.olderVersionSeen && !room.newerVersionSeen && <div className="banner">An older tab can’t sync with this table. Ask everyone to reload before playing.</div>}
       {room.newerVersionSeen && <div className="banner">Someone at the table uses a newer version of this page. <button className="quiet" onClick={() => location.reload()}>Reload to update</button></div>}
-      {session.gmRefused && <div className="banner bad" role="alert" data-gm-refused>The GM’s page could not be confirmed with your invitation. Ask the GM for a new link.</div>}
+      {session.gmRefused && <div className="banner bad" role="alert" data-gm-refused>The GM’s page could not be confirmed with your invitation. If this stays after the GM has joined, ask the GM for a new link.</div>}
       {!chatOpen && <ChatDeliveryNotice session={session} />}
       {session.isGm && !!session.joinRequests.length && (
         <div className="join-requests" aria-live="polite">

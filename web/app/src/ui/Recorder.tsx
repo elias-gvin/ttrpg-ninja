@@ -6,7 +6,7 @@
 // it or counts it, and every sending page gives it the recording quality.
 
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
-import type { JoinLink, RecChoices } from '../protocol/link';
+import { credentials, type JoinLink, type RecChoices } from '../protocol/link';
 import type { Peer } from '../rtc/room';
 import { Voices } from '../rtc/voices';
 import { Session, type Phase } from '../state/session';
@@ -84,7 +84,7 @@ function RecorderTable(p: {
   const session = useMemo(
     () => new Session({
       room: link.room, password: link.password, id, name: 'Recording',
-      gmId: link.gm, key: link.key, pin: link.pin, guest: link.guest, watch: true,
+      ...credentials(link), watch: true,
       // Only what the choices show or play: every sender pays for what is fetched (N2).
       rec, receive: link.receive,
     }),
@@ -196,7 +196,7 @@ function RecorderTable(p: {
       data-peers={shown.length}
     >
       {phase === 'in' ? view : session.gmRefused
-        ? <p className="empty-line rec-note" data-gm-refused>This recording link could not confirm the GM’s page. Copy a new one from Game settings.</p>
+        ? <p className="empty-line rec-note" data-gm-refused>This recording link cannot confirm the GM’s page. If this stays during a session, copy a new link from Game settings.</p>
         : <p className="empty-line rec-note">Recording link · waiting for the session</p>}
       {phase === 'in' && rec.sound && extra.map((s) => <Sound key={s.key} stream={s.stream} />)}
     </div>

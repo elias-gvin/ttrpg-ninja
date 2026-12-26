@@ -102,6 +102,16 @@ export function cleanId(text: string): string {
 /** A link to one player's seat. Guest, spectator and recording links all name a guest link. */
 const personal = (link: JoinLink) => !!(link.id && link.key && link.gm && !link.guest && !link.role && !link.rec);
 
+/** What a page takes from its invitation to find the GM, check the GM's page and be admitted. */
+export function credentials(link: JoinLink) {
+  return { gmId: link.gm, key: link.key, guest: link.guest, pin: link.pin, proof: link.proof, seatSecret: link.seatSecret };
+}
+
+/** An address that names a room but does not parse: a damaged invitation, not the GM's side. */
+export function damagedLink(hash: string): boolean {
+  return !!new URLSearchParams(hash.replace(/^#/, '')).get('room') && !parseLink(hash);
+}
+
 export function parseLink(hash: string): JoinLink | null {
   const p = new URLSearchParams(hash.replace(/^#/, ''));
   const room = p.get('room');
@@ -133,7 +143,7 @@ export function parseLink(hash: string): JoinLink | null {
     if (who) link.rec.who = cleanId(who);
   }
   const pin = p.get('pin');
-  if (pin !== null && link.gm && link.key && (link.guest || personal(link))) {
+  if (pin !== null && link.gm && (link.guest || personal(link))) {
     if (!/^[a-zA-Z0-9_-]{87}$/.test(pin)) return null;
     link.pin = pin;
     if (!link.guest) {
@@ -177,15 +187,15 @@ export function buildLink(base: string, link: JoinLink): string {
     if (!link.rec.names) p.set('names', '0');
     if (!link.rec.sound) p.set('sound', '0');
   }
-  if (link.pin && link.gm && link.key && link.guest) {
-    p.set('pin', link.pin);
-  } else if (link.pin && personal(link) && link.proof?.keyHash && link.seatSecret && link.proof.id === link.id) {
-    p.set('pin', link.pin);
-    p.set('rev', String(link.proof.revision));
-    p.set('kh', link.proof.keyHash);
-    p.set('pk', link.proof.publicKey);
-    p.set('sig', link.proof.signature);
-    p.set('secret', link.seatSecret);
+  // A personal link is pinned only together with its seat's proof, a shared link by the key alone.
+  const proof = personal(link) && link.seatSecret && link.proof?.keyHash && link.proof.id === link.id ? link.proof : undefined;
+  if (link.pin && link.gm && (link.guest || proof)) p.set('pin', link.pin);
+  if (link.pin && proof) {
+    p.set('rev', String(proof.revision));
+    p.set('kh', proof.keyHash!);
+    p.set('pk', proof.publicKey);
+    p.set('sig', proof.signature);
+    p.set('secret', link.seatSecret!);
   }
   if (link.receive) p.set('receive', link.receive);
   if (link.saveData && !link.rec) p.set('data', '1');

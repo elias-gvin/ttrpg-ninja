@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildLink, parseLink } from '../protocol/link';
+import { buildLink, credentials, damagedLink, parseLink } from '../protocol/link';
 import { parse, PROTOCOL } from '../protocol/messages';
 import { prepareAccess } from './access';
 import { admit, guestLink, linksChanged, newGame, newGuestKey, newPlayer, normalize, playerLink, recordingLink, resetLinks, slug } from './game';
@@ -50,10 +50,13 @@ describe('the GM’s key in invitations', () => {
       playerLink(base, x, x.players[0]), guestLink(base, x, x.guestLinks[0]), guestLink(base, x, x.guestLinks[1]), recordingLink(base, x, rec),
     ];
     expect(links(ready).map(pinOf)).toEqual([pin, pin, pin, pin]);
+    // The table and the recording page both open their session with these.
+    expect(links(ready).map(url => credentials(parseLink(new URL(url).hash)!)).map(c => [c.gmId, c.pin, c.guest]))
+      .toEqual([[g.gmId, pin, undefined], [g.gmId, pin, 'guest'], [g.gmId, pin, 'watch'], [g.gmId, pin, 'rec']]);
     // A game that was never prepared has no key yet: its links work as before.
     expect([guestLink(base, g, guest), guestLink(base, g, watch), recordingLink(base, g, rec), playerLink(base, g, ivan)].map(pinOf))
       .toEqual([undefined, undefined, undefined, undefined]);
-    // An OBS source keeps its address for the life of the game: neither reset changes the key.
+    // The key lives as long as the game: a reset replaces link secrets, never the key.
     const reset = await prepareAccess(resetLinks(ready));
     expect(links(reset).map(pinOf)).toEqual([pin, pin, pin, pin]);
     expect(pinOf(recordingLink(base, newGuestKey(ready, 'rec'), rec))).toBe(pin);
@@ -67,6 +70,9 @@ describe('the GM’s key in invitations', () => {
     expect(link).toMatchObject({ guest: 'watch', role: 'watch', pin: ready.access!.pin });
     expect([link.proof, link.seatSecret]).toEqual([undefined, undefined]);
     expect(pinOf(buildLink(url, { ...link, receive: 'low' }))).toBe(ready.access!.pin);
+    // A link cut short in a chat is told apart from the GM's own address, which names no room.
+    const cut = new URL(url.slice(0, -5)).hash;
+    expect([parseLink(cut), damagedLink(cut), damagedLink(new URL(url).hash), damagedLink('#store=test')]).toEqual([null, true, false, false]);
     expect(parseLink(new URL(url.replace(/pin=[^&]{4}/, 'pin=!!!!')).hash)).toBeNull();
     const bare = parseLink(new URL(url.replace(/&pin=[^&]+/, '')).hash)!;
     expect([bare.guest, bare.pin]).toEqual(['watch', undefined]);

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { parseLink, randomId, type JoinLink } from '../protocol/link';
+import { damagedLink, parseLink, randomId, type JoinLink } from '../protocol/link';
 import { keep, recall } from '../state/prefs';
 import { GmApp } from './GmApp';
 import { JoinScreen, type JoinResult } from './JoinScreen';
@@ -49,6 +49,16 @@ export function App() {
     document.title = link?.game ? `${link.game} · TTRPG.Ninja` : 'TTRPG.Ninja';
   }, [link?.game]);
 
+  if (!link && damagedLink(location.hash)) {
+    return (
+      <div className="center">
+        <div className="card narrow" data-left="damaged">
+          <h1>This invitation is incomplete</h1>
+          <p className="dim">Part of the link is missing or changed. Copy the whole link again, or ask your GM to send it once more.</p>
+        </div>
+      </div>
+    );
+  }
   // A link without a room is the GM's side: games and their settings.
   if (!link) return <GmApp />;
 
