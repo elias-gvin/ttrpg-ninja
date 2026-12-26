@@ -1,6 +1,7 @@
 import { FilesHost } from './files';
 import { personalDisk } from './personalDisk';
 import { copyStorage, occupied, separateFolders, type StorageChange } from './storageCopy';
+import { zip, type ZipEntry } from './zip';
 
 type Directory = FileSystemDirectoryHandle;
 type Parent = Directory & {
@@ -95,6 +96,33 @@ export class PersonalFiles {
       }
       if (this.current) return this.plan(this.current.dir, choice);
       await this.open(choice, true);
+    });
+  }
+
+  /**
+   * Every file of this seat with the history of its notes, as one archive to keep (F16).
+   * Browser storage goes with the site data and a phone cannot choose a folder, so this
+   * is the one way to hold a copy there. Files the owner removed are left out.
+   */
+  exportAll(): Promise<Blob> {
+    return this.exclusive(async () => {
+      const root = this.current?.dir;
+      if (!root) throw new Error('Choose where your files live first.');
+      await this.pendingWrites();
+      const entries: ZipEntry[] = [];
+      const walk = async (dir: Directory, path: string) => {
+        for await (const [name, entry] of dir as unknown as AsyncIterable<[string, FileSystemHandle]>) {
+          if (entry.kind === 'directory') {
+            if (path || name !== 'removed-files') await walk(entry as Directory, path + name + '/');
+          } else {
+            const file = await (entry as FileSystemFileHandle).getFile();
+            entries.push({ path: path + name, blob: file, at: file.lastModified });
+          }
+        }
+      };
+      await walk(root, '');
+      if (!entries.length) throw new Error('There are no files to export yet.');
+      return zip(entries.sort((a, b) => a.path.localeCompare(b.path)));
     });
   }
 

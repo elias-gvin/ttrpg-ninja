@@ -17,10 +17,10 @@ function message(e: unknown) {
  * While peer sync is switched off, a person's files exist in one place only.
  * The app says so where the person chooses that place and where they manage it.
  */
-export function NoBackup({ where = 'on this device' }: { where?: string }) {
+export function NoBackup({ where = 'on this device', canExport }: { where?: string; canExport?: boolean }) {
   if (features.peerSync) return null;
   return <p className="banner no-backup" role="note" data-no-backup>
-    <strong>Your files are not backed up anywhere.</strong> They exist only {where}. Keep your own copy of anything important.
+    <strong>Your files are not backed up anywhere.</strong> They exist only {where}. Keep your own copy of anything important{canExport ? ': Export all files saves everything as one file.' : '.'}
   </p>;
 }
 
@@ -173,7 +173,7 @@ export function SyncOptions({ session, scope }: { session: Session | null; scope
   useLayoutEffect(() => session?.subscribe(() => update(n => n + 1)), [session]);
   if (!features.peerSync) {
     const mine = session?.personal;
-    if (mine?.host) return <NoBackup where={mine.inBrowser ? 'in this browser on this device' : `in the folder ${mine.location} on this device`} />;
+    if (mine?.host) return <NoBackup canExport where={mine.inBrowser ? 'in this browser on this device' : `in the folder ${mine.location} on this device`} />;
     return scope ? <NoBackup where="in your game folder on this device" /> : null;
   }
   if (!sync && !scope) return null;

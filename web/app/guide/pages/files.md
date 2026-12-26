@@ -6,6 +6,7 @@
 2. Choose **Note** for a Markdown note or character sheet. Use **Add files…** for supported pictures, PDFs and notes. GMs can also add board and music files. The **File limits** section shows accepted types and sizes.
 3. Wait for the editor to finish saving. **Versions** restores earlier text and preserves the current version separately. Use **Download** or copy the text if a save fails.
 4. Close the file before choosing **Change storage…** in **Files** or **Files → File settings → Files & Storage**. **Copy existing files** copies the collection and versions into an unused destination. **Switch without copying** opens the destination as it stands. If permission was revoked, reconnect the original folder.
+5. To keep your own copy of everything, choose **Files → File settings → Files & Storage → Export all files**. It saves all your files and the earlier versions of your notes as one `.zip` file. This also works on a phone. Files you removed are not included.
 
 ## Open a GM map
 

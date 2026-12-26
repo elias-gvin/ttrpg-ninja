@@ -118,6 +118,12 @@ export function PlayerFileSettings({ session, expanded }: { session: Session; ex
         {!storage.inBrowser && 'showOpenFilePicker' in window &&
           <button onClick={() => void storage.browse().catch(() => fail('Could not open this folder. Check access.'))}>Open folder</button>}
         <button data-act="files-change" disabled={blocked} onClick={() => setChange(true)}>Change storage…</button>
+        <button data-act="files-export" disabled={storage.busy} title="Save all your files and the history of your notes as one .zip file"
+          onClick={() => {
+            fail('');
+            storage.exportAll().then(blob => download(blob, `my-files-${new Date().toISOString().slice(0, 10)}.zip`),
+              e => fail((e as Error)?.message || 'Could not export your files.'));
+          }}>Export all files</button>
       </div>}
     </div>
     {error && <span role="alert">{error}</span>}

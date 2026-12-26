@@ -1,6 +1,7 @@
 // Disposable GM workspace and real UI, with no external signalling or media devices.
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'vite';
@@ -786,6 +787,29 @@ try {
     const button = el.querySelector('[data-act=files-change]').getBoundingClientRect();
     return description.bottom <= button.top || description.right <= button.left;
   }));
+  // One action saves every file of the seat as one archive, also on a phone that cannot choose a folder.
+  await phone.evaluate(() => {
+    window.savedFiles = [];
+    HTMLAnchorElement.prototype.click = function () { window.savedFiles.push({ name: this.download, url: this.href }); };
+  });
+  await phone.tap('[data-set=files] [data-act=files-export]');
+  await phone.waitForFunction(() => window.savedFiles.length === 1);
+  const exported = await phone.evaluate(async () => ({
+    name: window.savedFiles[0].name,
+    bytes: [...new Uint8Array(await (await fetch(window.savedFiles[0].url)).arrayBuffer())],
+  }));
+  assert.match(exported.name, /^my-files-\d{4}-\d\d-\d\d\.zip$/);
+  const unpacked = await mkdtemp(join(tmpdir(), 'ttrpg-ninja-export-'));
+  await writeFile(join(unpacked, 'files.zip'), Buffer.from(exported.bytes));
+  try {
+    // An ordinary unzip program must accept it, checksums included.
+    execFileSync('unzip', ['-q', 'files.zip'], { cwd: unpacked, stdio: 'pipe', env: { ...process.env, LC_ALL: 'C.UTF-8' } });
+    assert.deepEqual((await readdir(unpacked)).sort(), ['Phone.md', 'files.zip']);
+  } catch (e) {
+    if (e.code !== 'ENOENT') throw e;
+    console.log('NOT CHECKED: unzip is not installed, so the exported archive was not opened.');
+  }
+  await rm(unpacked, { recursive: true, force: true });
   assert.ok(await phone.$('[data-set=files] [data-act=sync-mine]:checked'));
   assert.equal(await phone.$('[data-act=sync-host]'), null);
   assert.match(await phone.$eval('[data-sync] summary', el => el.innerText), /paused/);
@@ -1062,6 +1086,7 @@ try {
   console.log('Shared links carry the GM’s key. The saved game file opens the same game and links on another machine, only from a folder named after it.');
   console.log('A GM page that takes the table over carries on with the running session. The page that gave it up leaves and says so.');
   console.log('A game file without its key gets a new one, and the GM is told to send new links.');
+  console.log('A player exports all files as one archive that an ordinary unzip program opens.');
   console.log('A game.json from another machine is added from the new game form, and replaces a game already here only after a yes.');
 
   // A game saved by a newer app is shown, not played or changed. Other games stay usable.
