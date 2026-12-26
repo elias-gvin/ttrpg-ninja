@@ -10,7 +10,7 @@ A browser table for online tabletop roleplaying games. Run a call, draw a map, r
 - **Player** — open your invitation, check your microphone and camera, and join. You can use a phone. Keep the link private because it grants access to your seat.
 - **Recording** — add a full table or separate feeds to OBS as Browser Sources. Check the mix before the session. A separate audio source can duplicate sound already present in another feed.
 
-The GM keeps game data locally. Players have their own files. With peer sync enabled, participating browsers can retain copies of eligible files. Review **Files & Storage** before adding private material. The call uses external signalling and may use relays.
+The GM keeps game data locally. Players have their own files. A permanent player’s files are also backed up to the GM’s game folder, where the GM can read them. Review **Files & Storage** before adding private material. The call uses external signalling and may use relays.
 
 ## Develop
 

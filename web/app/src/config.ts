@@ -1,6 +1,6 @@
 /** Only this origin's deployment script controls availability. URLs carry preferences. */
 const defaults = {
-  peerSync: false, browserRecording: false, musicExtension: false, boardAnnotations: false,
+  backup: true, browserRecording: false, musicExtension: false, boardAnnotations: false,
   adaptiveBitrate: false, liveStreamReconfiguration: false, sfu: false,
 };
 

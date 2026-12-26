@@ -56,11 +56,14 @@ Join from two different releases with compatible protocols. Then try an incompat
 
 With file sync off, give Alice a new invitation while Charlie retains an older roster. Disconnect the GM. Verify Alice can join Charlie from a fresh browser. Then replace Alice’s invitation while both are offline. Bring one updated peer back and verify the old link stops working after the update reaches the group. Reintroduce a stale peer and confirm it cannot restore the old link. Repeat with seat removal. Check that no peer received another player’s invitation.
 
-## Optional replication
+## Backup to the GM
 
-- Set every phone to My files only and turn GM sync off. Verify no forced host, no foreign replicas, visible local-only status and successful local editing. Send a copy to an online player with sync off.
-- Enable storage on Bob’s desktop. Confirm Alice’s latest revision, then disconnect Alice’s phone and the GM. Try recovery from Bob on Alice’s laptop. Verify that Bob’s Files view and exports exclude Alice’s replica.
-- Disconnect Bob. Check that the last confirmation remains distinguishable from newer pending changes. Reconnect and verify retries cause no duplicate files.
+- With the GM and Alice at the table, change a note on Alice’s device. Check that the file appears under `games/<game>/backups/<Alice’s seat>/` in the GM’s folder and that **Last complete backup** shows a date. Check that other players’ pages hold no copy.
+- Open Alice’s link on a second device and choose **Restore all my files**. Change the same note on both devices and check that the app asks which version to keep and marks the newer one.
+- Delete a file on Alice’s device. Check that it leaves her backup folder, appears under **Deleted files** and can be restored.
+- Turn on Low bandwidth mode on Alice’s phone. Check that nothing is sent until **Back up now**.
+- As the GM, untick **Take backups in this game**. Check that Alice is told, that nothing new is copied and that **Restore** still works.
+- Disconnect the GM. Check that Alice’s page says the backup waits, and that her editing goes on.
 
 ## Recording and log timing
 

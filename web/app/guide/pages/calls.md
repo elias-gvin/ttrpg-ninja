@@ -17,7 +17,7 @@ Click the arrow beside the camera and choose **Backgrounds & effects** to open a
 2. Select **I have a green screen** only for a physical green backdrop. You can add a picture or remove it while keeping green-screen removal.
 3. Choose **Apply to camera** to change the call. **Cancel** discards your draft. Until you apply, the table sees the previous feed. Applying while muted leaves your camera off.
 
-With storage available, applying a new upload saves it in your own files. If peer sync is enabled, other participants may receive the file and its metadata. Choosing an existing picture uses the same file. Guests and players without storage can try a temporary picture. Removing the picture in the preview leaves the file intact.
+With storage available, applying a new upload saves it in your own files. The [backup](files.md#back-up-to-the-gm) then copies it to the GM’s game folder. Choosing an existing picture uses the same file. Guests and players without storage can try a temporary picture. Removing the picture in the preview leaves the file intact.
 
 Applying an effect sets your camera to **off** for the next join on this browser, including an automatic GM rejoin. After a reload, choose a background again before turning on your camera. Turning the camera on without an effect lets the table see your room.
 

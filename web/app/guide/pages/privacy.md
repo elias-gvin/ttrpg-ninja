@@ -12,10 +12,10 @@ Before play, check **Game settings → People → Show direct messages in my cha
 
 When the log is disabled, participants can still see the current session's allowed live history. The GM's reload can lose earlier history, attachments and unrevealed rolls. The board saves independently of logging. Tell people who will get the recording and log before a session.
 
-## Files and peer replicas
+## Files and backups
 
-The GM workspace resides in the chosen folder. Keep it private because it holds invitations, preparation and logs. Player files are stored in the chosen browser profile or folder. When peer sync is enabled, participating browsers may retain additional copies of eligible files. Volunteering storage does not add the other person's collection to your Files panel. An explicitly sent copy belongs to its recipient.
+The GM workspace resides in the chosen folder. Keep it private because it holds invitations, preparation and logs. Player files are stored in the chosen browser profile or folder. A permanent player’s files are also [backed up to the GM](files.md#back-up-to-the-gm): ordinary files in the GM’s game folder, which the GM can read. A player can switch this off. Other players hold no copies. A file someone sends you arrives only after you accept it, and then belongs to you.
 
 Review **Files & Storage** before adding sensitive material. Revoking a link changes future access and cannot recall already exported logs, files, recordings or copies. Download important browser data before clearing it. A problem report stays on the device until you choose to share it.
 
-[Review file controls](files.md#sync-across-devices) · [Review recording consent](recording.md#record-on-each-device)
+[Review file controls](files.md#back-up-to-the-gm) · [Review recording consent](recording.md#record-on-each-device)

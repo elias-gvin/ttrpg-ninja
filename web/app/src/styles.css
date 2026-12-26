@@ -950,6 +950,20 @@ button.quiet.gs-files-btn[aria-expanded=true] { color: var(--accent); }
 .gs-ask input.grow { flex: 1; min-width: 200px; }
 .gs-add-file { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
 .gs-add-file > .banner, .gs-add-file > p { flex-basis: 100%; margin: 0; }
+/* Backup to the GM (F17): the GM's overview, and the player's choices in Files & Storage. */
+.gs-backups { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+.gs-backups p { margin: 0; }
+.gs-backups label { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.gs-backups label input[type=checkbox] { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.gs-backups label select { flex: none; width: auto; }
+.gs-backup-seats { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.gs-backup-seats li { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; }
+.backup-options p { margin: 0; }
+.backup-options > :not(summary), .backup-options details > :not(summary) { margin-top: 6px; }
+.backup-options details > button { display: block; }
+.backup-options button { white-space: normal; text-align: left; }
+.backup-choice { display: flex; flex-direction: column; gap: 4px; padding: 8px; border: 1px solid var(--line); border-radius: 6px; }
+.backup-choice > div { display: flex; flex-wrap: wrap; gap: 6px; }
 .gs-move { display: grid; gap: 14px; background: var(--raised); border-radius: 8px; padding: 12px 14px; }
 .gs-move p { margin: 4px 0 6px; }
 .gs-move > p { margin: 0; }

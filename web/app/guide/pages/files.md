@@ -1,4 +1,4 @@
-# Files and sync
+# Files and backup
 
 ## Save personal files
 
@@ -20,12 +20,24 @@ A file someone sends you waits for your answer in **Files**: it shows who sent i
 
 Where legacy GM-hosted files are available, open **Import from GM** to bring over selected files. Matching names are preserved separately. The GM sees their own collection and any copies sent to them.
 
-## Sync across devices
+## Back up to the GM
 
-Peer sync is currently switched off. Your files exist only in the folder or browser you chose, and **Files & Storage** says so. Keep your own copy of anything important. **Send a copy** still works.
+A permanent player’s files are copied to the GM’s game folder while the player and the GM are both at the table. Nothing else holds a copy: players do not store files for each other, and the GM’s own files are not backed up.
 
-Where peer sync is enabled, **Sync my files** is on by default for a permanent player and **Store copies for others** is on by default for the GM. Review both under **Files & Storage**. Syncing your own collection and volunteering storage for other seats are independent choices. Disabling sync still allows direct handouts.
+**The GM can read these files.** They are ordinary files in the GM’s folder, not encrypted. Keep out anything the GM must not see, or switch the backup off under **Files → File settings → Files & Storage → Backup to the GM**. Switching it off leaves the backup already with the GM as it is.
 
-A saved file has finished writing locally. A queued copy is still waiting on the sender, a delivered copy has reached its recipient, and a replica is an additional confirmed revision. If no host is available, a new device may show the collection as unavailable. Preserve both versions if you encounter a conflict. Low bandwidth mode pauses automatic transfers and lets you allow sync briefly. Export important work before changing browser profiles or clearing site data.
+The same place shows what the backup did:
 
-[How storage affects privacy](privacy.md#files-and-peer-replicas) · [Change the GM workspace](game-master.md#change-appearance-or-workspace)
+- **Last complete backup** is the last time the GM had all your files as they were.
+- A file that is too large, or not a note, picture or PDF, is not backed up and is named. So is a file the GM has no room for. By default the GM keeps up to 100 MB and 100 files for each seat.
+- **In Low bandwidth mode** nothing is sent until you choose **Back up now**.
+- **On a new device**, open your personal link, choose where your files live, and choose **Restore all my files**.
+- **A file you deleted** stays in the backup for 30 days. Open **Deleted files** to restore it.
+- **Earlier versions** keeps one version from before the last change of each file. **Restore the version from before the last change** brings it back as a separate file.
+- **A file that differs** here and in the backup is never decided for you. This happens when you changed it on two devices. Choose **Keep mine**, **Keep the other** or **Keep both**. The newer one is marked.
+
+As a GM, see who backs up and how much under **Game settings → Files & Storage → Backups of players’ files**. There you can stop taking backups or change the room for each seat. The files are in `games/<game>/backups/`, one folder per seat. The app does not open them.
+
+A phone or a browser without a folder can also save everything as one file: see [Export all files](#save-personal-files).
+
+[How storage affects privacy](privacy.md#files-and-backups) · [Change the GM workspace](game-master.md#change-appearance-or-workspace)

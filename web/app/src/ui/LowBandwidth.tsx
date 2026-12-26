@@ -1,6 +1,6 @@
 import { features } from '../config';
 
-const hint = `Keep voice, chat, dice and the board. Pause cameras${features.peerSync ? ' and automatic file sync' : ''}. Load music and shared screens on demand.`;
+const hint = `Keep voice, chat, dice and the board. Pause cameras${features.backup ? ' and the automatic backup of files' : ''}. Load music and shared screens on demand.`;
 
 interface Props {
   action: 'join-data' | 'save-data' | 'settings-data';

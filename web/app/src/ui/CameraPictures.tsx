@@ -4,7 +4,7 @@ import { FileProblem, type Session } from '../state/session';
 import { CameraPicture } from '../state/cameraPicture';
 import { FilesIcon } from './icons';
 
-export type CameraFiles = Pick<Session, 'sync' | 'localFileScope' | 'filesReachable' | 'fileList' | 'fileRead' | 'saveLocalPicture' | 'filesRevision' | 'localPictureRevision'>;
+export type CameraFiles = Pick<Session, 'backup' | 'localFileScope' | 'filesReachable' | 'fileList' | 'fileRead' | 'saveLocalPicture' | 'filesRevision' | 'localPictureRevision'>;
 
 export const pictureError = (reason: unknown) => reason instanceof FileProblem
   ? errorText(reason.code) : reason instanceof Error ? reason.message : 'Could not open this picture.';

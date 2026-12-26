@@ -214,7 +214,7 @@ export function GmApp() {
       return store.setAsideBoard(live.gameId, text, reason);
     },
     // Everyone's files and notes (N11), in games/<id>/files/<person>/.
-    ...(live && store ? { files: store.filesOf(live.gameId) } : {}),
+    ...(live && store ? { files: store.filesOf(live.gameId), backups: store.backupsOf(live.gameId) } : {}),
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [live?.gameId, store]);
 

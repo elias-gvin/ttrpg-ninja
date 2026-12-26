@@ -47,8 +47,7 @@ try {
     args: process.env.NO_SANDBOX ? ['--no-sandbox'] : [],
   });
   const errors = [];
-  // Peer sync is switched off on the site. Its steps here keep it working behind the flag.
-  const features = { peerSync: true, boardAnnotations: true, adaptiveBitrate: true, liveStreamReconfiguration: true };
+  const features = { boardAnnotations: true, adaptiveBitrate: true, liveStreamReconfiguration: true };
   const localPage = async (flags = features, from = browser) => {
     const page = await from.newPage();
     page.on('pageerror', e => errors.push(e.message));
@@ -145,29 +144,43 @@ try {
   await page.goto(base + '#store=test&fake=1');
   assert.equal(await page.evaluate(() => window.localRoom), true);
   await add('[data-section=new-game] input', 'Disposable');
-  await wait('[data-anchor=files] [data-sync]');
-  assert.ok(await page.$('[data-anchor=files] [data-act=sync-host]:checked'));
-  assert.ok(await page.$('[data-anchor=files] [data-act=sync-mine]:not(:checked)'));
+  // The GM takes the players' backups by default, and is told that their own files have none.
+  await wait('[data-anchor=files] [data-backups]');
+  assert.ok(await page.$('[data-anchor=files] [data-act=backups-take]:checked'));
+  assert.match(await page.$eval('[data-anchor=files] [data-no-backup]', el => el.innerText), /not backed up anywhere.*in your game folder/s);
+  assert.match(await page.$eval('[data-backups]', el => el.innerText), /No backups yet/);
   const approve = '[data-section=guests] input[type=checkbox]';
   assert.equal(await page.$eval(approve, el => el.checked), false);
   await page.click(approve);
   await wait(approve + ':checked');
-  const gmSync = '[data-anchor=files] [data-sync]';
-  await page.click(gmSync + ' summary');
-  await page.click(gmSync + ' [data-act=sync-host]');
-  assert.deepEqual(await page.evaluate(() => {
-    const key = Object.keys(localStorage).find(key => key.startsWith('table.sync.'));
-    return JSON.parse(localStorage.getItem(key));
-  }), { host: false });
+  // The GM's choices about backups are saved with the game.
+  const savedBackup = () => page.evaluate(async () => {
+    const root = await (await navigator.storage.getDirectory()).getDirectoryHandle('table-test');
+    for await (const [, dir] of await root.getDirectoryHandle('games')) {
+      return JSON.parse(await (await (await dir.getFileHandle('game.json')).getFile()).text()).backup;
+    }
+  });
+  assert.equal(await savedBackup(), undefined);
+  await page.click('[data-backups] [data-act=backups-take]');
+  await page.waitForSelector('[data-backups] [data-act=backups-take]:not(:checked)');
+  await page.select('[data-backups] [data-set=backup-megabytes]', '250');
+  await page.waitForFunction(() => document.querySelector('[data-set=backup-megabytes]').value === '250');
+  await page.waitForFunction(async () => {
+    const root = await (await navigator.storage.getDirectory()).getDirectoryHandle('table-test');
+    for await (const [, dir] of await root.getDirectoryHandle('games')) {
+      return JSON.parse(await (await (await dir.getFileHandle('game.json')).getFile()).text()).backup?.megabytes === 250;
+    }
+  });
+  assert.deepEqual(await savedBackup(), { off: true, megabytes: 250 });
+  await page.click('[data-backups] [data-act=backups-take]');
+  await page.waitForSelector('[data-backups] [data-act=backups-take]:checked');
   await page.reload();
-  await wait(gmSync);
+  await wait('[data-anchor=files] [data-backups]');
+  assert.deepEqual(await savedBackup(), { megabytes: 250 });
+  assert.equal(await page.$eval('[data-set=backup-megabytes]', el => el.value), '250');
   assert.ok(await page.$(approve + ':checked'));
   const guestKey = await page.$eval('[data-guest=guest] [data-link]', b =>
     new URLSearchParams(new URL(b.dataset.link).hash.slice(1)).get('k'));
-  assert.ok(await page.$(gmSync + ' [data-act=sync-host]:not(:checked)'));
-  await page.click(gmSync + ' summary');
-  await page.click(gmSync + ' [data-act=sync-host]');
-  assert.ok(await page.$(gmSync + ' [data-act=sync-host]:checked'));
   assert.ok(await page.$('[data-rec-quality=best]'));
   assert.ok(await page.$('[data-set=cam] select[aria-label="Camera resolution"]'));
   await checkProfile(page, 'gm-avatar');
@@ -361,8 +374,9 @@ try {
   assert.equal(await page.evaluate(() => window.testRoom.audioQuality), 'voice');
   await act('open-settings');
   await wait('[data-card=devices] details.media-options + details.media-options');
-  assert.ok(await page.$(gmSync + ' [data-act=sync-host]:checked'));
-  assert.ok(await page.$(gmSync + ' [data-act=sync-mine]:not(:checked)'));
+  // The GM's choices about backups stay as they were, also while the table is open.
+  assert.ok(await page.$('[data-anchor=files] [data-backups] [data-act=backups-take]:checked'));
+  assert.equal(await page.$eval('[data-set=backup-megabytes]', el => el.value), '250');
   await previewLiveCamera(page, '[data-card=devices]');
   await checkMutedMic(page, '[data-card=devices]');
   await page.click('input[name=audio-quality][value=high]');
@@ -655,7 +669,7 @@ try {
   const settingsData = '[data-settings] input[type=checkbox][data-act=settings-data]';
   const checkHint = async (target, selector) => {
     const hint = await target.$eval(selector, el => el.labels[0].title);
-    assert.match(hint, /voice.*board.*cameras.*sync.*music/i);
+    assert.match(hint, /voice.*board.*cameras.*backup.*music/i);
   };
   await desktop.setViewport({ width: 1150, height: 700 });
   await desktop.goto(latest + '&fake=1');
@@ -683,8 +697,7 @@ try {
   await checkMutedMic(desktop, '[data-settings]');
   await checkProfile(desktop, 'set-avatar');
   console.log('Both roles can edit a photo and check a muted microphone privately.');
-  assert.ok(await desktop.$('[data-settings] [data-act=sync-mine]:checked'));
-  assert.ok(await desktop.$('[data-settings] [data-act=sync-host]:not(:checked)'));
+  assert.ok(await desktop.$('[data-settings] [data-act=backup-on]:checked'));
   console.log('The GM and player can preview locally without changing the camera sent to the table.');
   await desktop.click('[data-settings] details.media-options > summary');
   for (const width of [620, 260]) {
@@ -770,6 +783,7 @@ try {
   await phone.waitForSelector('[data-act=files-browser]:enabled', { visible: true });
   await phone.waitForSelector('[data-act=files-folder]:disabled', { visible: true });
   assert.match(await phone.$eval('[data-storage]', el => el.innerText), /Folder selection is unavailable/);
+  assert.match(await phone.$eval('[data-storage] [data-backup-told]', el => el.innerText), /copied to the GM’s game folder.*The GM can read them/s);
   await phone.tap('[data-act=files-browser]');
   await phone.waitForSelector('[data-act=file-new-note]:enabled', { visible: true });
   await phone.tap('[data-act=file-new-note]');
@@ -810,9 +824,12 @@ try {
     console.log('NOT CHECKED: unzip is not installed, so the exported archive was not opened.');
   }
   await rm(unpacked, { recursive: true, force: true });
-  assert.ok(await phone.$('[data-set=files] [data-act=sync-mine]:checked'));
-  assert.equal(await phone.$('[data-act=sync-host]'), null);
-  assert.match(await phone.$eval('[data-sync] summary', el => el.innerText), /paused/);
+  // The backup is on for a player, waits in Low bandwidth mode, and says that the GM can read the files.
+  assert.ok(await phone.$('[data-set=files] [data-act=backup-on]:checked'));
+  assert.match(await phone.$eval('[data-backup] summary', el => el.innerText), /Backup to the GM · waits in Low bandwidth mode/);
+  assert.match(await phone.$eval('[data-backup]', el => el.textContent), /the GM can read them/);
+  // Until the first complete backup the files are in one place only, and the page says so.
+  assert.match(await phone.$eval('[data-set=files] [data-no-backup]', el => el.innerText), /not backed up anywhere/);
   await phone.tap('[data-act=files-change]');
   await phone.waitForSelector('[data-act=files-folder]:disabled', { visible: true });
   assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
@@ -903,13 +920,13 @@ try {
   console.log('Resetting links closes the running table.');
 
   const invitation = await link();
-  // With peer sync off, as on the site, both roles are told that nothing else holds their files.
-  const unsynced = { ...features, peerSync: false };
+  // A site without backups: both roles are told that nothing else holds their files.
+  const unsynced = { ...features, backup: false };
   const gmOff = await localPage(unsynced);
   await gmOff.goto(base + '#store=test&fake=1');
   await gmOff.waitForSelector('[data-anchor=files] [data-no-backup]', { visible: true });
   assert.match(await gmOff.$eval('[data-anchor=files] [data-no-backup]', el => el.innerText), /not backed up anywhere.*in your game folder/s);
-  assert.equal(await gmOff.$('[data-sync]'), null);
+  assert.equal(await gmOff.$('[data-backups]'), null);
   await gmOff.close();
   // A new device: the note is there when the place is chosen and stays in the file settings.
   const fresh = await browser.createBrowserContext();
@@ -925,10 +942,10 @@ try {
   await playerOff.tap('[data-act=file-settings]');
   await playerOff.waitForSelector('[data-set=files] [data-no-backup]', { visible: true });
   assert.match(await playerOff.$eval('[data-set=files] [data-no-backup]', el => el.innerText), /not backed up anywhere.*in this browser on this device/s);
-  assert.equal(await playerOff.$('[data-sync], [data-storage] [data-no-backup]'), null);
+  assert.equal(await playerOff.$('[data-backup], [data-storage] [data-no-backup]'), null);
   await fresh.close();
   assert.deepEqual(errors, []);
-  console.log('With peer sync off, the GM and a player are told their files are not backed up anywhere.');
+  console.log('Without backups, the GM and a player are told their files are not backed up anywhere.');
   await page.evaluate(async () => {
     const root = await navigator.storage.getDirectory();
     const source = await root.getDirectoryHandle('table-test');

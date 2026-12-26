@@ -8,7 +8,8 @@
 import { features } from '../config';
 import { PRIORITIES, priority, type Priority } from '../rtc/bandwidth';
 import { MediaSettings } from './MediaSettings';
-import { SyncOptions } from './FileSharing';
+import { NoBackup } from './FileSharing';
+import { BACKUP_FILES, BACKUP_MEGABYTES, backupLimit, backupOverview, type BackupSettings, type SeatBackup } from '../state/backup';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { gameFromFile, guestLink, newGame, newGuestKey, newPlayer, playerLink, REC, recordingLink, savesLog, type Game, type Player } from '../state/game';
 import { allowed, cleanName, freeName, GM_FILES, kindOf, limitFor, MAX_FILES } from '../state/files';
@@ -213,8 +214,9 @@ export function GameSettings(p: Props) {
                 <PrivateMessages game={game} readOnly={readOnly} onSave={p.onSave} />
               </Card>
 
-              <Card id="files" sub={features.peerSync ? 'Send a copy works even with peer sync off.' : undefined}>
-                <GmStorage key={game.id} store={store} game={game} readOnly={readOnly} session={liveHere ? p.session : null} />
+              <Card id="files">
+                <GmStorage key={game.id} store={store} game={game} readOnly={readOnly} />
+                {features.backup && <Backups key={'backups-' + game.id} store={store} game={game} readOnly={readOnly} onSave={p.onSave} />}
               </Card>
 
               <Card id="you" sub="This game">
@@ -534,7 +536,7 @@ const kb = sizeText;
 /** The text of a file's extension, without the dot. */
 const extOf = (name: string) => /\.([A-Za-z0-9]{1,10})$/.exec(name)?.[1] ?? '';
 
-function GmStorage(p: { game: Game; store: Store; readOnly: boolean; session: Session | null }) {
+function GmStorage(p: { game: Game; store: Store; readOnly: boolean }) {
   const { game } = p;
   const path = `games/${game.id}/files/${GM_FILES}/`;
   const [note, setNote] = useState<string>();
@@ -589,8 +591,59 @@ function GmStorage(p: { game: Game; store: Store; readOnly: boolean; session: Se
     </div>
     {!p.readOnly && 'showOpenFilePicker' in window && <p className="small dim">Files selected elsewhere are copied here.</p>}
     {note && <p role="status">{note}</p>}
-    <SyncOptions session={p.session} scope={JSON.stringify([game.room, game.gmId])} />
+    <NoBackup where="in your game folder on this device" />
   </>;
+}
+
+/**
+ * The players' backups in this game's folder (F17). The GM sees who backs up, how much and
+ * when, and chooses whether to take backups and how much room a seat gets. The app never
+ * opens the files: they are ordinary files, and the folder is the GM's.
+ */
+function Backups(p: { game: Game; store: Store; readOnly: boolean; onSave: SaveGame }) {
+  const { game } = p;
+  const [seats, setSeats] = useState<SeatBackup[]>();
+  useEffect(() => {
+    let live = true;
+    const read = () => backupOverview(p.store.backupsOf(game.id)).then(list => { if (live) setSeats(list); }, () => undefined);
+    void read();
+    // Backups arrive while the table is open: the list follows without a reload.
+    const timer = setInterval(read, 5000);
+    return () => { live = false; clearInterval(timer); };
+  }, [p.store, game.id]);
+  const limit = backupLimit(game.backup);
+  const change = (next: BackupSettings) => {
+    const backup = { ...game.backup, ...next };
+    if (!backup.off) delete backup.off;
+    void p.onSave({ ...game, backup });
+  };
+  return <div className="gs-backups" data-backups>
+    <b>Backups of players’ files</b>
+    <p className="small dim">
+      While you and a permanent player are both at the table, their files are copied to <code>games/{game.id}/backups/</code>, one folder per seat.
+      They are ordinary files: you can read them in that folder. The app shows only who backs up and how much.
+      A deleted file is kept for 30 days, and one earlier version of each file is kept too. Your own files are not backed up.
+    </p>
+    <label><input type="checkbox" data-act="backups-take" checked={!game.backup?.off} disabled={p.readOnly}
+      onChange={e => change({ off: e.target.checked ? undefined : true })} /> Take backups in this game</label>
+    <label>Room for each seat{' '}
+      <select data-set="backup-megabytes" value={limit.bytes / 1_000_000} disabled={p.readOnly}
+        onChange={e => change({ megabytes: Number(e.target.value) })}>
+        {BACKUP_MEGABYTES.map(n => <option key={n} value={n}>{n >= 1000 ? n / 1000 + ' GB' : n + ' MB'}</option>)}
+      </select>{' '}
+      <select data-set="backup-files" value={limit.files} disabled={p.readOnly}
+        onChange={e => change({ files: Number(e.target.value) })}>
+        {BACKUP_FILES.map(n => <option key={n} value={n}>{n} files</option>)}
+      </select>
+    </label>
+    {seats && (seats.length ? <ul className="gs-backup-seats">
+      {seats.map(s => <li key={s.seat} data-backup-seat={s.seat}>
+        <b>{game.players.find(pl => pl.id === s.seat)?.name ?? 'A seat that is no longer in the game'}</b>
+        <span>{s.files} {s.files === 1 ? 'file' : 'files'} · {sizeText(s.bytes)}</span>
+        <span className="dim">{s.last ? 'last backup ' + new Date(s.last).toLocaleString() : 'no backup yet'}</span>
+      </li>)}
+    </ul> : <p className="small dim" data-backup-none>No backups yet.</p>)}
+  </div>;
 }
 
 function Players(p: { game: Game; store: Store; readOnly: boolean; session: Session | null; onSave: SaveGame }) {

@@ -9,10 +9,10 @@ import { Membership } from './membership';
 import type { JoinRequest } from './guestApproval';
 import { make } from '../protocol/messages';
 import type {
-  AccessMsg, ApprovalMsg, FeedMsg, GmProofMsg, BoardAckMsg, BoardGetMsg, BoardMsg, BoardViewMsg, CaptureMsg, ChatAckMsg,
+  AccessMsg, ApprovalMsg, BackupMsg, FeedMsg, GmProofMsg, BoardAckMsg, BoardGetMsg, BoardMsg, BoardViewMsg, CaptureMsg, ChatAckMsg,
   ChatMsg, DeleteMsg, DeniedMsg, EditMsg, EndMsg,
   HelloMsg, InkRequest, MarksMsg, Msg, MuteMsg, PicGetMsg, PicPartMsg, PresenceMsg, RelayMsg,
-  RingMsg, RosterMsg, RosterSettings, SayMsg, SeatsMsg, SpectatorMsg, SyncMsg, TableChatMsg,
+  RingMsg, RosterMsg, RosterSettings, SayMsg, SeatsMsg, SpectatorMsg, TableChatMsg,
 } from '../protocol/messages';
 import { INK_CHUNK, InkHistory, InkReceiver, emptyLayer, type Edit } from './marks';
 import { priority } from '../rtc/bandwidth';
@@ -43,7 +43,8 @@ import { BoardClient, BoardHost } from './board';
 import { BigPictures, largeFor, pictureKey } from './bigPicture';
 import { Copies } from './copies';
 import { features } from '../config';
-import { Replicas } from './replicas';
+import { Backup, BackupHost, type BackupBody } from './backup';
+import type { BackupFolder } from './backupFolder';
 import { CopyQueue } from './copyQueue';
 import { PersonalFiles } from './personalFiles';
 import { allowed, errorText, FilesHost, GM_FILES, kindOf, type FileDisk, type FileEntry } from './files';
@@ -81,6 +82,8 @@ export interface GmSide {
   setAsideBoard?(text: string, reason?: 'before-restore'): Promise<string>;
   /** GM workspace including read-only sources for legacy imports. */
   files?: FileDisk;
+  /** Where the players' backups are kept: ordinary files in the game folder (F17). */
+  backups?: BackupFolder;
 }
 
 export { FileProblem } from './fileWorkspace';
@@ -261,12 +264,14 @@ export class Session {
       });
     }
     if (this.filesHost || this.personal) {
-      const mobile = this.isPermanentPlayer && typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
-      if (features.peerSync) this.sync = new Replicas(JSON.stringify([opts.room, opts.id]), opts.gm ? 'gm' : 'player', mobile, {
+      const congested = () => this.room.budget?.reduced ?? false;
+      const send = (id: string, body: BackupBody) => this.sendBackground(id, make<BackupMsg>(opts.id, { t: 'backup', ...body }));
+      // Backup to the GM (F17): a permanent player's files go to the GM's game folder, and only there.
+      if (features.backup && this.personal) this.backup = new Backup(JSON.stringify([opts.room, opts.id]), {
+        gm: () => this.backupGm,
         ready: () => this.filesReachable && !this.personal?.busy,
         savingData: () => this.saveData,
-        congested: () => this.room.budget?.reduced ?? false,
-        peers: () => this.copyRecipients().filter(p => p.online).map(p => p.id),
+        congested,
         list: () => this.fileList(),
         read: async name => (await this.fileRead(name)).blob,
         save: async (name, blob) => {
@@ -275,7 +280,21 @@ export class Session {
           this.emit();
           return entry.name;
         },
-        send: (id, body) => this.sendBackground(id, make<SyncMsg>(opts.id, { t: 'sync', ...body })),
+        replace: async (name, blob) => {
+          await this.fileWrite(name, blob, undefined, true);
+          this.filesRevision++;
+          this.emit();
+        },
+        send,
+        changed: () => this.emit(),
+      });
+      const folder = opts.gm?.backups;
+      if (features.backup && folder) this.backupHost = new BackupHost({
+        folder,
+        settings: () => opts.gm!.game().backup,
+        member: id => !!this.seatConnection(id),
+        congested,
+        send,
         changed: () => this.emit(),
       });
       this.copies = new Copies(opts.id, new CopyQueue(JSON.stringify([opts.room, opts.id])), {
@@ -857,7 +876,7 @@ export class Session {
     this.opts.saveData = on;
     if (on) this.room.relay?.stop();
     if (on) this.capture?.pauseUpload();
-    this.sync?.reset();
+    this.backup?.reset();
     this.allowScreen = this.allowMusic = false;
     this.syncScreen();
     this.emit();
@@ -900,7 +919,16 @@ export class Session {
   private readonly filesHost: FilesHost | null = null;
   readonly personal?: PersonalFiles;
   readonly copies?: Copies;
-  readonly sync?: Replicas;
+  /** A permanent player's page: its files are backed up to the GM. */
+  readonly backup?: Backup;
+  /** The GM's page: it keeps the players' backups in the game folder. */
+  readonly backupHost?: BackupHost;
+  /** The GM, while the connection this page proved to be theirs is here. */
+  private get backupGm(): string | null {
+    const gm = this.opts.gmId;
+    const uuid = gm ? this.seatConnection(gm) : undefined;
+    return gm && uuid && (!this.gmCheck || this.gmUuid === uuid) ? gm : null;
+  }
   private openedFiles = false;
   filesRevision = 0;
   // Refresh open Files without raising the incoming-copy badge.
@@ -1779,7 +1807,8 @@ export class Session {
     this.delivery.reset();
     this.legacy.stop();
     this.copies?.stop();
-    this.sync?.stop();
+    this.backup?.stop();
+    this.backupHost?.stop();
     this.seatsOffline?.stop();
     this.peerHistory.clear();
     this.attachments.stop();
@@ -1995,7 +2024,8 @@ export class Session {
     if (this.awaitingEcho.size) this.checkEchoes(now);
     this.openFiles();
     this.copies?.tick();
-    this.sync?.tick();
+    this.backup?.tick();
+    this.backupHost?.tick();
     this.capture?.tick();
     if (this.opts.gm) {
       if (this.ticks % 2 === 0) this.sendRoster();
@@ -2040,9 +2070,10 @@ export class Session {
       if (this.seatConnection(msg.from) === uuid) this.capture?.receive(msg.from, msg);
       return;
     }
-    if (msg.t === 'sync' || msg.t === 'copy') {
+    if (msg.t === 'backup' || msg.t === 'copy') {
       if (!this.hasFiles || this.seatConnection(msg.from) !== uuid) return;
-      if (msg.t === 'sync') return this.sync?.receive(msg.from, msg);
+      // Each side checks who it listens to: a player's page the GM it proved, the GM's page a seat of the game.
+      if (msg.t === 'backup') return (this.backup ?? this.backupHost)?.receive(msg.from, msg);
       if (msg.op === 'offer' && !this.filesReachable && !this.waitingForStorage) {
         this.waitingForStorage = true;
         this.emit();

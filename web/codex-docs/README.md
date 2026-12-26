@@ -8,7 +8,7 @@ The [support backlog](wishes.md#documentation-and-support) includes the approved
 
 [Stabilization on develop](stabilization.ru.md) follows the [review of 25f4201](review-25f4201.ru.md). It covers board recovery, delivery to slow viewers, file restoration, protocol compatibility and the separation of call and chat logic. Check the [release guide](hosting.md) before assuming a change is on either public site.
 
-Peer sync is switched off. The plan that replaces it is [backup to the GM](wishes.md#file-backup-from-peer-sync-to-backup-to-the-gm) (F17), not yet built. Two-way sync between a player’s devices is parked (F18). A cloud drive as storage (F15) is open and export from browser storage (F16) is wanted.
+Peer sync is gone. [Backup to the GM](wishes.md#file-backup-from-peer-sync-to-backup-to-the-gm) (F17) replaced it on 26 December 2026, together with export of all files (F16) and Accept or Reject for a sent file (F19). Two-way sync between a player’s devices (F18) and a cloud drive as storage (F15) are parked.
 
 [Decisions to review](open-decisions.md) explains seven GM decisions that the review found weak or unfinished, each with an example and a place for the answer.
 

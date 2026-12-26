@@ -51,7 +51,7 @@ Each recommendation below is the reviewer’s. It is a proposal.
 | `boardAnnotations` | On | Players draw on the board. |
 | `adaptiveBitrate` | On | A shared upload budget for all video. |
 | `liveStreamReconfiguration` | On | Change a running OBS source. |
-| `peerSync` | Off since 26 December | See item 6. |
+| `backup` | On | Backup of players’ files to the GM. It replaced `peerSync` on 26 December. See item 6. |
 | `browserRecording` | Off | |
 | `sfu` | Off | |
 
@@ -121,7 +121,7 @@ Proposed rule: a flag may be on at the development site to be tried. Before a re
 
 **Example.** Ann deletes an old map. It stays in the GM’s browser for good and still counts against her limit. After a few sessions the limit is full of dead files, and her new map gets no copy.
 
-**Where it stands.** Mostly settled on 26 December. Peer sync is switched off. The plan that replaces it is [backup to the GM](wishes.md#file-backup-from-peer-sync-to-backup-to-the-gm) (F17), with a rule for each of these questions. It is not built yet.
+**Where it stands.** Mostly settled on 26 December. Peer sync is switched off. The plan that replaces it is [backup to the GM](wishes.md#file-backup-from-peer-sync-to-backup-to-the-gm) (F17), with a rule for each of these questions. It was built on 26 December.
 
 **What to decide.** Two details that F17 leaves open.
 

@@ -24,6 +24,6 @@ TTRPG.Ninja is a browser table for tabletop roleplaying games. Talk to your grou
 - [Calls and devices](calls.md) covers microphones, cameras, headphones, breaks and call quality.
 - [Chat and dice](chat.md) covers audiences, blind rolls and attachments.
 - [Board and screen share](board.md) covers maps, saved scenes and following the GM.
-- [Files and sync](files.md) covers notes, handouts, local storage and replicas.
+- [Files and backup](files.md) covers notes, handouts, local storage and the backup to the GM.
 - [Share music](music.md) starts with audio and walks through optional title and cover sharing.
 - [Privacy & Security](privacy.md) explains what stays on your device and who can see shared material.

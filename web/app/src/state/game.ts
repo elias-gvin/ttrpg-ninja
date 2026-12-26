@@ -1,6 +1,7 @@
 // A game as it is saved in the GM's storage folder, and the rules for who may join it.
 // Pure data and functions; no browser APIs, so everything here is unit-tested.
 
+import { cleanBackupSettings } from './backup';
 import type { GameAccess } from './access';
 import { buildLink, randomId, type JoinLink, type RecChoices } from '../protocol/link';
 import type { AudioQuality, Quality, RecordingQuality } from '../rtc/quality';
@@ -68,6 +69,8 @@ export interface Game {
    */
   bigAvatars?: boolean;
   priority?: import('../rtc/bandwidth').Priority;
+  /** Backups of the players' files in this game's folder (F17). Absent: taken, 100 MB and 100 files per seat. */
+  backup?: import('./backup').BackupSettings;
   /** Per-viewer video and call audio limits. Older games use Auto for both. */
   quality?: Exclude<Quality, 'auto'>;
   audioQuality?: Exclude<AudioQuality, 'auto'>;
@@ -161,6 +164,9 @@ export function normalize(game: Game): Game {
   // A custom theme edited by hand into something that is not two "#rrggbb" colours is dropped.
   const c = out.themeCustom;
   if (c !== undefined && !(isHex(c?.accent) && isHex(c?.tint))) delete out.themeCustom;
+  const backup = cleanBackupSettings(out.backup);
+  if (backup) out.backup = backup;
+  else delete out.backup;
   return out;
 }
 /**

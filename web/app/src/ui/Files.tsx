@@ -1,5 +1,5 @@
 // The GM uses the workspace. Each permanent player has a separate local folder.
-import { ImportFiles, LocationChoice, Outbox, SendCopy, SyncOptions } from './FileSharing';
+import { BackupNotice, BackupOptions, ImportFiles, LocationChoice, Outbox, SendCopy } from './FileSharing';
 import type { NoteVersion } from '../state/noteVersions';
 import { prepareFilePicture } from './filePicture';
 import { download } from './download';
@@ -94,7 +94,7 @@ interface FilesProps {
 }
 
 function storageChanged(session: Session) {
-  session.sync?.reset();
+  session.backup?.reset();
   shownOf.delete(session);
   seenFiles.delete(session);
   session.filesMadeHere.clear();
@@ -127,12 +127,12 @@ export function PlayerFileSettings({ session, expanded }: { session: Session; ex
       </div>}
     </div>
     {error && <span role="alert">{error}</span>}
-    {(change || !storage.host) && <LocationChoice storage={storage} syncMine={session.sync?.flags.mine} done={ok => {
+    {(change || !storage.host) && <LocationChoice storage={storage} backedUp={session.backup?.flags.on} done={ok => {
       if (ok) storageChanged(session);
       setChange(false);
     }} />}
     {blocked && <small>Save your changes before switching storage.</small>}
-    <SyncOptions session={session} />
+    <BackupOptions session={session} />
   </details>;
 }
 
@@ -424,17 +424,16 @@ function FilesPanel({ session, size, onSize, onClose, changed, onSettings }: Fil
     );
   };
 
-  const syncStatus = session.sync && (session.sync.flags.mine || session.sync.flags.host)
-    ? (session.sync.paused ? 'Sync paused' : session.sync.status) : undefined;
+  const backupStatus = session.backup?.flags.on ? session.backup.status : undefined;
 
   /** The list: who owns it, what can be done with it, then the files in groups. In the side size it gives way to an open file. */
   const listPart = (wide || !opened) && (
     <div className="files-col">
-      {(session.personal || syncStatus || session.sync?.error) && (
+      {(session.personal || backupStatus || session.backup?.error) && (
         <div className="files-own" data-files-own>
           {session.personal && <span>{session.personal.location}</span>}
-          {syncStatus && <small role="status">{syncStatus}</small>}
-          {session.sync?.error && <span role="alert" className="bad-text">{session.sync.error}</span>}
+          {backupStatus && <small role="status" data-backup-line>{backupStatus}</small>}
+          {session.backup?.error && <span role="alert" className="bad-text">{session.backup.error}</span>}
           {session.personal && <div className="file-location">
             <ImportFiles session={session} refresh={refresh} />
           </div>}
@@ -458,6 +457,7 @@ function FilesPanel({ session, size, onSize, onClose, changed, onSettings }: Fil
         </form>
       )}
       <div className="files-list" data-files-list={files?.length ?? (reachable ? 'loading' : 'paused')}>
+        {onSettings && <BackupNotice session={session} onSettings={onSettings} />}
         <Outbox session={session} />
         {session.lastCopy && files?.some(f => f.name === session.lastCopy) &&
           <div role="status" className="file-options">Received “{session.lastCopy}”</div>}
@@ -563,7 +563,7 @@ function FilesPanel({ session, size, onSize, onClose, changed, onSettings }: Fil
         </div>
       )}
       {session.personal && (!reachable || changing) ? (
-        <LocationChoice storage={session.personal} syncMine={session.sync?.flags.mine} done={switched => switched ? changed() : setChanging(false)} />
+        <LocationChoice storage={session.personal} backedUp={session.backup?.flags.on} done={switched => switched ? changed() : setChanging(false)} />
       ) : <div className="files-body">{listPart}{openPart}</div>}
     </aside>
   );

@@ -12,6 +12,7 @@
 //   games/<game id>/removed-files/<person>/<time> <name>   files deleted in the app (moved, not erased)
 //   removed/<game id>-<time>/ games the GM removed (moved here, never erased)
 
+import { folderBackups, type BackupFolder } from './backupFolder';
 import { prepareAccess, type GameAccess } from './access';
 import { FORMAT_VERSION, gameFromFile, linksChanged, normalize, type Game } from './game';
 import { NoteVersions } from './noteVersions';
@@ -595,6 +596,23 @@ export class Store {
     });
   }
   private removedSeq = 0;
+
+  /**
+   * The backups of the players' files in one game (F17): games/<id>/backups/<seat>/<name>,
+   * ordinary files. A game that cannot be written here takes no backup.
+   */
+  backupsOf(gameId: string): BackupFolder {
+    return folderBackups(async create => {
+      if (create) this.guard(gameId);
+      try {
+        const game = await (await this.root.getDirectoryHandle('games')).getDirectoryHandle(gameId);
+        return await game.getDirectoryHandle('backups', { create });
+      } catch (e) {
+        if (!create && (e as DOMException).name === 'NotFoundError') return null;
+        throw e;
+      }
+    });
+  }
 
   /** The files of one game as a FileDisk, for the session's FilesHost. */
   filesOf(gameId: string): FileDisk {

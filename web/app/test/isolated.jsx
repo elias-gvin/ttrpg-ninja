@@ -233,7 +233,8 @@ window.fileTable = async (game = { ...newGame('Files'), players: [newPlayer('Ann
     return;
   }
   window.gmDisk = store.filesOf(game.id);
-  window.gmPage = connect({ id: game.gmId, name: 'GM', start: true, gm: { game: () => game, seen() {}, log() {}, files: gmDisk } });
+  window.gmBackups = store.backupsOf(game.id);
+  window.gmPage = connect({ id: game.gmId, name: 'GM', start: true, gm: { game: () => game, seen() {}, log() {}, files: gmDisk, backups: gmBackups } });
   const join = ({ id, name, key }) => connect({ id, name, key, gmId: game.gmId });
   window.ann = join(game.players[0]);
   window.joinBob = () => { window.bob = join(game.players[1]); };

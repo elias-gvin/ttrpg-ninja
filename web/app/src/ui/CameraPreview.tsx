@@ -139,8 +139,8 @@ export function CameraPreview(props: Props) {
           <button type="button" className="quiet" onClick={() => edit(mode === 'green' ? { mode } : BACKGROUND_OFF)}>Remove</button>
         </div>}
         <small className="dim">{selection && !selection.stored
-          ? files?.filesReachable ? files.sync?.flags.mine
-              ? 'Apply saves the picture to My files. Peer sync can copy the file and its metadata to other participants.'
+          ? files?.filesReachable ? files.backup?.flags.on
+              ? 'Apply saves the picture to My files. The backup copies it to the GM’s game folder.'
               : 'Apply saves this picture to My files.'
             : 'This picture will only be used during this call.'
           : 'Drop a picture here or paste from the clipboard.'}</small>

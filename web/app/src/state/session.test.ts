@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../config',async importReal => {
   const mod = await importReal<typeof import('../config')>();
-  return {...mod,features:{...mod.features,boardAnnotations:true,musicExtension:true,peerSync:true}};
+  return {...mod,features:{...mod.features,boardAnnotations:true,musicExtension:true}};
 });
 
 vi.mock('../rtc/media', () => ({

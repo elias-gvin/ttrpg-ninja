@@ -6,13 +6,13 @@ vi.mock('./rtc/room', () => ({ Room: class { peers = new Map(); } }));
 describe('deployment availability', () => {
   it('preserves established paths and only opts into experiments explicitly', () => {
     expect(readFeatures()).toEqual({
-      peerSync: false, browserRecording: false, musicExtension: false, boardAnnotations: false,
+      backup: true, browserRecording: false, musicExtension: false, boardAnnotations: false,
       adaptiveBitrate: false, liveStreamReconfiguration: false, sfu: false,
     });
     expect(readFeatures({ musicExtension: true }).musicExtension).toBe(true);
-    expect(readFeatures({ peerSync: true }).peerSync).toBe(true);
+    expect(readFeatures({ backup: false }).backup).toBe(false);
     expect(readFeatures({ sfu: true }).sfu).toBe(true);
-    expect(readFeatures(JSON.parse('{"sfu":"true","peerSync":"true"}'))).toMatchObject({ sfu: false, peerSync: false });
+    expect(readFeatures(JSON.parse('{"sfu":"true","backup":"true"}'))).toMatchObject({ sfu: false, backup: false });
   });
 
   it('requires an explicit browser recording opt-in, including on older deployments', () => {
@@ -22,12 +22,12 @@ describe('deployment availability', () => {
   });
 
   it('disables optional protocols without removing personal files and copies', async () => {
-    vi.stubGlobal('window', { tableConfig: { features: { peerSync: false, browserRecording: false } } });
+    vi.stubGlobal('window', { tableConfig: { features: { backup: false, browserRecording: false } } });
     vi.resetModules();
     try {
       const { Session } = await import('./state/session');
       const s = new Session({ room: 'demo', gmId: 'gm', id: 'alice', name: 'Alice' });
-      expect(s.sync).toBeUndefined();
+      expect(s.backup).toBeUndefined();
       expect(s.tracks).toBeUndefined();
       expect(s.capture).toBeUndefined();
       expect(s.personal).toBeTruthy();

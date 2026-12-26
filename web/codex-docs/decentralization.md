@@ -44,7 +44,7 @@ Ownership means who can authorize a change. Storage means who has a copy. Availa
 
 ## Optional file synchronization
 
-> **Replaced on 26 December 2026.** Files will be [backed up to the GM only](wishes.md#file-backup-from-peer-sync-to-backup-to-the-gm) (F17), and peer sync is switched off until then. This section stays as the record of the earlier design.
+> **Replaced on 26 December 2026.** Files are [backed up to the GM only](wishes.md#file-backup-from-peer-sync-to-backup-to-the-gm) (F17, built the same day), and the peer sync described here is removed. This section stays as the record of the earlier design.
 
 **Agreed.** Each seat starts with local files. Sending a copy works independently. A recipient can edit or delete the delivered copy without affecting the original. No seats are required to provide storage. Guests, spectators and OBS outputs never host replicas.
 

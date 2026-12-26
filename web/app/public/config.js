@@ -6,8 +6,8 @@ window.tableConfig = {
   // Optional HTTPS project or issue page and plain email address.
   feedback: { url: '', email: '' },
   features: {
-    // Off for now: its rules for deleted files, full storage and edits need a decision first.
-    peerSync: false,
+    // Permanent players' files are copied to the GM's game folder while both are at the table.
+    backup: true,
     browserRecording: false,
     // Requires an explicit share from the optional GM extension.
     musicExtension: true,

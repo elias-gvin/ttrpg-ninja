@@ -187,7 +187,7 @@ try {
     const ids = await gm.$$eval('.gs-nav [data-nav]', nodes => nodes.map(n => n.dataset.nav));
     if (ids.join() !== 'people,files,you,devices,look,quality,recording,game') throw new Error('navigation: ' + ids);
     await click(gm, '.gs-nav [data-nav=files]');
-    if (!await has(gm, '[data-anchor=files] [data-sync]') || await has(gm, '[data-gm-row] [data-act=files]')) throw new Error('file settings must be separate');
+    if (!await has(gm, '[data-anchor=files] [data-backups]') || await has(gm, '[data-gm-row] [data-act=files]')) throw new Error('file settings must be separate');
     await click(gm, '.gs-nav [data-nav=recording]');
     for (const state of ['true', 'false']) {
       await click(gm, '[data-act=streams]');

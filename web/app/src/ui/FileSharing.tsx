@@ -1,5 +1,3 @@
-import { features } from '../config';
-import { saveSyncPreferences, syncPreferences } from '../state/replicas';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { errorText, type FileEntry } from '../state/files';
 import { sizeText } from '../state/chat';
@@ -14,17 +12,16 @@ function message(e: unknown) {
 }
 
 /**
- * While peer sync is switched off, a person's files exist in one place only.
- * The app says so where the person chooses that place and where they manage it.
+ * Files that no backup holds exist in one place only: the GM's own files, and a player's
+ * until the first complete backup. The app says so where the person manages them.
  */
 export function NoBackup({ where = 'on this device', canExport }: { where?: string; canExport?: boolean }) {
-  if (features.peerSync) return null;
   return <p className="banner no-backup" role="note" data-no-backup>
     <strong>Your files are not backed up anywhere.</strong> They exist only {where}. Keep your own copy of anything important{canExport ? ': Export all files saves everything as one file.' : '.'}
   </p>;
 }
 
-export function LocationChoice({ storage, syncMine, done }: { storage: PersonalFiles; syncMine?: boolean; done: (changed: boolean) => void }) {
+export function LocationChoice({ storage, backedUp, done }: { storage: PersonalFiles; backedUp?: boolean; done: (changed: boolean) => void }) {
   const [change, setChange] = useState<StorageChange<void>>();
   const choose = async (mode: Parameters<PersonalFiles['choose']>[0]) => {
     const before = storage.host;
@@ -36,8 +33,9 @@ export function LocationChoice({ storage, syncMine, done }: { storage: PersonalF
     <div className="file-options" data-storage>
       <b>{storage.host ? 'Change storage' : 'Where should your files live?'}</b>
       {storage.host && <span>Choose a location, then decide whether to copy your files.</span>}
-      {syncMine && <span>Peer sync is on. The GM and other players who store copies can read synced files. You can turn it off in File settings.</span>}
-      {!storage.host && <NoBackup />}
+      {backedUp
+        ? <span data-backup-told>Your files are also copied to the GM’s game folder while you are both at the table. The GM can read them. You can switch this off in File settings.</span>
+        : !storage.host && <NoBackup />}
       {storage.needsPermission && <button className="primary" disabled={storage.busy} onClick={() => void choose('reconnect')}>Reconnect {storage.location}</button>}
       <button className={storage.canPick && !storage.needsPermission ? 'primary' : ''} data-act="files-folder"
         disabled={!storage.canPick || storage.busy} onClick={() => void choose('folder')}>Choose folder…</button>
@@ -173,56 +171,86 @@ export function Outbox({ session }: { session: Session }) {
   );
 }
 
-export function SyncOptions({ session, scope }: { session: Session | null; scope?: string }) {
-  const sync = session?.sync;
-  const [free, setFree] = useState<number>();
-  const [error, fail] = useState('');
+const when = (at: number) => new Date(at).toLocaleString();
+
+/** A new device, or a file that differs: said where the files are, not only in the settings. */
+export function BackupNotice({ session, onSettings }: { session: Session; onSettings: () => void }) {
+  const backup = session.backup;
+  if (!backup?.flags.on || (!backup.missing.length && !backup.conflicts.length)) return null;
+  const { missing, conflicts } = backup;
+  return <>
+    {missing.length > 0 && <div className="file-options" data-backup-notice="missing">
+      <span>{missing.length === 1 ? 'One file is' : `${missing.length} files are`} in your backup with the GM and not on this device.</span>
+      <div>
+        <button className="primary" data-act="backup-restore-all" disabled={backup.busy} onClick={() => backup.restoreAll()}>Restore all my files</button>{' '}
+        <button className="quiet" onClick={onSettings}>Show them</button>
+      </div>
+    </div>}
+    {conflicts.length > 0 && <div className="file-options" data-backup-notice="conflict">
+      <span>{conflicts.length === 1 ? `${conflicts[0].name} differs` : `${conflicts.length} files differ`} here and in your backup with the GM.</span>
+      <div><button className="primary" data-act="backup-choose" onClick={onSettings}>Choose which to keep</button></div>
+    </div>}
+  </>;
+}
+
+/** A permanent player's backup to the GM (F17): the choice, what it did, and what can be fetched back. */
+export function BackupOptions({ session }: { session: Session }) {
+  const backup = session.backup;
   const [, update] = useState(0);
-  useLayoutEffect(() => session?.subscribe(() => update(n => n + 1)), [session]);
-  if (!features.peerSync) {
-    const mine = session?.personal;
-    if (mine?.host) return <NoBackup canExport where={mine.inBrowser ? 'in this browser on this device' : `in the folder ${mine.location} on this device`} />;
-    return scope ? <NoBackup where="in your game folder on this device" /> : null;
-  }
-  if (!sync && !scope) return null;
-  const prefs = !sync && scope ? syncPreferences(scope, 'gm') : undefined;
-  const { mine, host, last } = (sync ?? prefs!).flags;
-  function set(key: 'mine' | 'host', value: boolean) {
-    if (sync) sync.set(key, value);
-    else if (prefs) {
-      try {
-        saveSyncPreferences(prefs.key, { [key]: value });
-        fail('');
-        update(n => n + 1);
-      } catch { fail('Could not save your sync choices.'); }
-    }
-  }
-  return <details className="file-options sync-options" data-sync onToggle={e => {
-    if (e.currentTarget.open) void navigator.storage?.estimate?.().then(r => {
-      if (r.quota !== undefined) setFree(Math.max(0, r.quota - (r.usage ?? 0)));
-    }).catch(() => undefined);
-  }}>
-    <summary>Peer sync · {mine || host ? sync?.paused ? 'paused' : 'on' : 'off'}</summary>
-    {session?.personal && <small>Send a copy works even with peer sync off.</small>}
-    <p>Trusted permanent players and the GM can keep copies. Anyone with access to their browser storage could read them.</p>
-    <label><input type="checkbox" data-act="sync-mine" checked={mine} onChange={e => set('mine', e.target.checked)} /> Sync my files</label>
-    <small>Notes, pictures and PDFs up to 3.2 MB each. Deletions stay local. Switching off leaves saved copies in place.</small>
-    {!sync?.mobile && <label><input type="checkbox" data-act="sync-host" checked={host} onChange={e => set('host', e.target.checked)} /> Store copies for others in this browser (100 MB per seat)</label>}
-    {free !== undefined && <div>Browser space left · ~{free >= 1_000_000_000 ? (free / 1_000_000_000).toFixed(1) + ' GB' : sizeText(free)}</div>}
-    {(mine || host) && sync?.paused && <div>Low bandwidth mode pauses automatic sync.</div>}
-    {!sync && <small>Sync runs while you are at the table.</small>}
-    {error && <div role="alert">{error}</div>}
-    {mine && sync && session && <>
-      <div>{sizeText(sync.bytes)} eligible locally{sync.skipped ? ' · ' + sync.skipped + ' skipped' : ''}</div>
-      <div role="status">{sync.status}</div>
-      {last && <div>Last confirmation · {new Date(last).toLocaleString()}</div>}
-      {sync.available.map(({ peer, file, conflict }) => <button key={JSON.stringify([peer, file.name])}
-        data-recover={file.name} disabled={sync.busy || sync.paused} onClick={() => sync.restore(peer, file)}>
-        {conflict ? 'Keep both' : 'Restore'} · {file.name} · {sizeText(file.bytes)} · {new Date(file.at).toLocaleString()}
-        {' · '}{session.copyRecipients().find(p => p.id === peer)?.name ?? 'Peer'}
-      </button>)}
-      <button onClick={() => sync.retry()} data-act="sync-now">{sync?.paused ? 'Sync for one minute' : 'Check now'}</button>
-    </>}
-    {sync?.error && <div role="alert" className="bad-text">{sync.error}</div>}
-  </details>;
+  useLayoutEffect(() => session.subscribe(() => update(n => n + 1)), [session]);
+  const mine = session.personal;
+  const unprotected = mine?.host && !backup?.covers
+    && <NoBackup canExport where={mine.inBrowser ? 'in this browser on this device' : `in the folder ${mine.location} on this device`} />;
+  if (!backup) return unprotected || null;
+  const { conflicts, missing, gone, older, skipped, limit } = backup;
+  const on = backup.flags.on;
+  const state = !on ? 'off' : backup.off ? 'the GM takes none' : conflicts.length ? 'needs your answer'
+    : backup.paused ? 'waits in Low bandwidth mode' : 'on';
+  return <>
+    {unprotected}
+    <details className="file-options backup-options" data-backup open={on && (conflicts.length > 0 || missing.length > 0) ? true : undefined}>
+      <summary>Backup to the GM · {state}</summary>
+      <p>Your files are copied to the GM’s game folder while you are both at the table. They are ordinary files there: the GM can read them.</p>
+      <label><input type="checkbox" data-act="backup-on" checked={on} onChange={e => backup.set(e.target.checked)} /> Back up my files to the GM</label>
+      {!on && <small>The backup already with the GM stays as it is.</small>}
+      {on && <>
+        <div role="status" data-backup-status>{backup.status}</div>
+        {backup.flags.last !== undefined && <div data-backup-last>Last complete backup · {when(backup.flags.last)}</div>}
+        <div>{sizeText(backup.bytes)} on this device{limit ? ` · the GM keeps up to ${sizeText(limit.bytes)} and ${limit.files} files` : ''}</div>
+        {skipped.length > 0 && <div data-backup-skipped>Not backed up, too large or not a note, picture or PDF: {skipped.join(', ')}</div>}
+        {conflicts.map(c => <div key={c.name} className="backup-choice" data-backup-conflict={c.name}>
+          <span><b>{c.name}</b> differs here and in the backup.</span>
+          <small>Here · {when(c.mine.at)}{c.mine.at > c.theirs.at ? ' · newer' : ''}</small>
+          <small>In the backup · {when(c.theirs.at)}{c.theirs.at > c.mine.at ? ' · newer' : ''}</small>
+          <div>
+            <button data-act="backup-keep-mine" disabled={backup.busy} title="The backup gets the file as it is here" onClick={() => void backup.keep(c.name, 'mine')}>Keep mine</button>{' '}
+            <button data-act="backup-keep-theirs" disabled={backup.busy} title="The file here is replaced by the one in the backup" onClick={() => void backup.keep(c.name, 'theirs')}>Keep the other</button>{' '}
+            <button data-act="backup-keep-both" disabled={backup.busy} title="The backup’s file is saved here under another name" onClick={() => void backup.keep(c.name, 'both')}>Keep both</button>
+          </div>
+        </div>)}
+        {missing.length > 0 && <div className="backup-choice" data-backup-missing>
+          <span>In the backup and not on this device:</span>
+          {missing.map(f => <button key={f.name} data-backup-restore={f.name} disabled={backup.busy} onClick={() => backup.restore(f)}>
+            Restore · {f.name} · {sizeText(f.bytes)} · {when(f.at)}
+          </button>)}
+          <button className="primary" data-act="backup-restore-all" disabled={backup.busy} onClick={() => backup.restoreAll()}>Restore all my files</button>
+        </div>}
+        {gone.length > 0 && <details data-backup-gone>
+          <summary>Deleted files · kept for 30 days</summary>
+          {gone.map(f => <button key={f.name + f.since} data-backup-restore-gone={f.name} disabled={backup.busy} onClick={() => backup.restore(f)}>
+            Restore · {f.name} · deleted {when(f.since ?? 0)}
+          </button>)}
+        </details>}
+        {older.length > 0 && <details data-backup-older>
+          <summary>Earlier versions</summary>
+          <small>The backup keeps one version from before the last change of each file. It comes back as a separate file.</small>
+          {older.map(f => <button key={f.name} data-backup-restore-old={f.name} disabled={backup.busy} title={`${f.name} as of ${when(f.at)}`} onClick={() => backup.restore(f)}>
+            {f.name} · Restore the version from before the last change
+          </button>)}
+        </details>}
+        <button data-act="backup-now" onClick={() => backup.now()}>{backup.paused ? 'Back up now' : 'Check now'}</button>
+      </>}
+      {backup.error && <div role="alert" className="bad-text">{backup.error}</div>}
+    </details>
+  </>;
 }

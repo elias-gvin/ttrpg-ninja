@@ -18,7 +18,7 @@ try {
     page.on('pageerror', e => errors.push(e.message));
     await page.setRequestInterception(true);
     page.on('request', r => r.url() === base + 'config.js'
-      ? r.respond({contentType: 'text/javascript', body: 'window.tableConfig = {features: {browserRecording: true, peerSync: true, boardAnnotations: true}};'})
+      ? r.respond({contentType: 'text/javascript', body: 'window.tableConfig = {features: {browserRecording: true, boardAnnotations: true}};'})
       : /^https?:/.test(r.url()) && !r.url().startsWith(base) ? r.abort() : r.continue());
     await page.goto(base + '#store=test');
     return page;
@@ -245,8 +245,9 @@ try {
     return window.fileTable();
   });
   await page.waitForFunction(() => ann.phase === 'in' && !ann.personal.busy);
-  assert.deepEqual(await page.evaluate(() => [gmPage.sync.flags.host, gmPage.sync.flags.mine, ann.sync.flags.host, ann.sync.flags.mine]),
-    [true, false, false, true]);
+  // The GM's page keeps backups and has none of its own. A player's page backs up unless switched off.
+  assert.deepEqual(await page.evaluate(() => [!!gmPage.backupHost, !!gmPage.backup, !!ann.backupHost, ann.backup.flags.on, ann.backup.covers]),
+    [true, false, false, true, false]);
   await page.evaluate(() => window.showFiles(ann));
   await page.waitForSelector('[data-act=files-browser]:enabled');
   await page.click('[data-act=files-browser]');
@@ -258,10 +259,35 @@ try {
   await page.type('textarea[data-file-text]', 'sent');
   await page.waitForSelector('[data-file-save=saved]');
   await page.evaluate(() => ann.room.onTick());
-  await page.waitForFunction(() => !!ann.sync.flags.last || ann.sync.error || gmPage.sync.error, { timeout: 12000 });
-  assert.equal(await page.evaluate(() => ann.sync.error || gmPage.sync.error), '');
+  const annId = game.players[0].id;
+  const backed = (area, name) => page.evaluate(async (id, area, name) => (await gmBackups.read(id, area, name))?.text() ?? null, annId, area, name);
+  await page.waitForFunction(() => ann.backup.covers || ann.backup.error, { timeout: 12000 });
+  assert.equal(await page.evaluate(() => ann.backup.error), '');
+  // An ordinary file in the game folder, and not one of the GM's own files.
+  assert.equal(await backed('', 'Sheet.md'), 'sent');
   assert.deepEqual(await page.evaluate(() => gmPage.fileList()), []);
-  console.log('A fresh player syncs to GM storage without exposing the replica in the GM’s Files.');
+  assert.match(await page.$eval('[data-backup-line]', el => el.textContent), /All your files are backed up/);
+  // A change keeps the version from before it. A deleted file is set aside and can be fetched back.
+  const step = async (work, done, what) => {
+    await page.evaluate(work);
+    for (let i = 0; i < 100 && !await done(); i++) {
+      await page.evaluate(() => { ann.backup.now(); });
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.ok(await done(), what);
+  };
+  await step(() => ann.fileWrite('Backed.md', new Blob(['v1'])), async () => await backed('', 'Backed.md') === 'v1', 'a new file goes up');
+  await step(async () => { const { entry } = await ann.fileRead('Backed.md'); await ann.fileWrite('Backed.md', new Blob(['v2']), entry.at); },
+    async () => await backed('', 'Backed.md') === 'v2' && await backed('previous-versions', 'Backed.md') === 'v1', 'the earlier version is kept');
+  await step(() => ann.fileDelete('Backed.md'),
+    async () => await backed('', 'Backed.md') === null && await page.evaluate(() => ann.backup.gone.some(f => f.name === 'Backed.md')), 'a deleted file is set aside');
+  assert.equal(await page.evaluate(async id => (await gmBackups.list(id, 'deleted-files')).length, annId), 1);
+  await step(() => ann.backup.restore(ann.backup.gone.find(f => f.name === 'Backed.md')),
+    async () => page.evaluate(async () => (await ann.fileList()).some(f => f.name === 'Backed.md') && (await ann.fileRead('Backed.md')).blob.text().then(t => t === 'v2')),
+    'the deleted file comes back');
+  await step(() => ann.fileDelete('Backed.md'), async () => await backed('', 'Backed.md') === null, 'and is set aside again');
+  assert.equal(await page.evaluate(() => ann.backup.error), '');
+  console.log('A player’s files are backed up to the GM’s game folder as ordinary files, with an earlier version and deleted files kept.');
   await page.click('[data-act=file-back]');
   const press = async act => (await page.waitForSelector(`[data-act="${act}"]:enabled`, { visible: true })).click();
   const sheet = () => page.evaluate(async () => (await ann.fileRead('Sheet.md')).blob.text());
@@ -409,30 +435,6 @@ try {
   await page.evaluate(async () => { bob.copies.dismiss(bob.copies.declined[0].id); await bob.fileDelete('Spoiler.md'); });
   assert.ok(await page.evaluate(() => window.rtcParts > 1));
   assert.equal(await page.evaluate(async () => (await ann.fileRead('Notes.md')).blob.text()), notes);
-  const beforeReplica = await page.evaluate(async () => {
-    const names = (await bob.fileList()).map(f => f.name);
-    if (!ann.sync.flags.mine || bob.sync.flags.host) throw new Error('Unexpected player sync defaults');
-    bob.sync.set('host', true);
-    window.previousSync = ann.sync.flags.last ?? 0;
-    ann.sync.retry();
-    return names;
-  });
-  await page.waitForFunction(() => ann.sync.flags.last > window.previousSync || ann.sync.error || bob.sync.error, { timeout: 12000 });
-  assert.equal(await page.evaluate(() => ann.sync.error || bob.sync.error), '');
-  assert.deepEqual(await page.evaluate(async () => (await bob.fileList()).map(f => f.name)), beforeReplica);
-  await page.evaluate(async () => {
-    await ann.fileDelete('Notes.md');
-    ann.sync.retry();
-  });
-  await page.waitForFunction(() => ann.sync.available.some(r => r.file.name === 'Notes.md'));
-  await page.evaluate(() => {
-    const { peer, file } = ann.sync.available.find(r => r.file.name === 'Notes.md');
-    ann.sync.restore(peer, file);
-  });
-  await page.waitForFunction(() => !ann.sync.busy);
-  assert.equal(await page.evaluate(async () => (await ann.fileRead('Notes.md')).blob.text()), notes);
-  await page.evaluate(() => { ann.sync.set('mine', false); bob.sync.set('host', false); });
-  console.log('Optional replicas stay out of peer Files and restore original bytes over local WebRTC.');
   await page.evaluate(() => window.closeRTC());
   console.log('Bob sends a multipart Unicode copy back to Ann over local WebRTC without a GM.');
 

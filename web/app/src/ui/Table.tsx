@@ -222,9 +222,10 @@ export function Table({ link, id, joined, onLeft, onMoved, onConflict, gm, topSl
 
   const [seenCopies, seen] = useState(0);
   useEffect(() => { if (filesOpen) seen(session.filesRevision); }, [filesOpen, session.filesRevision]);
-  const filesAlert = filesTrouble ? 'A note is NOT saved' : session.personal?.error || session.copies?.error || session.sync?.error || session.historyWarning;
+  const filesAlert = filesTrouble ? 'A note is NOT saved' : session.personal?.error || session.copies?.error || session.backup?.error || session.historyWarning;
   const filesHint = filesAlert || (session.waitingForStorage && !session.filesReachable ? 'Choose storage to receive a file'
     : session.copies?.offers.length ? 'Someone sent you a file' : session.copies?.declined.length ? 'A file you sent was rejected'
+    : session.backup?.conflicts.length ? 'A file differs from your backup' : session.backup?.missing.length ? 'Your backup has files that are not here'
     : seenCopies < session.filesRevision ? 'New file received' : '');
   const filesLabel = (filesOpen ? 'Hide the files' : 'Files and notes') + (filesHint ? ' · ' + filesHint : '');
 

@@ -10,7 +10,7 @@ import { isRecShow, type RecShow } from './link';
 import { channelId } from '../rtc/relay';
 import { isFeed, isFeedToken, type FeedKind } from '../rtc/feeds';
 import { INK_CHUNK, INK_PARTS, validEdit, type Edit } from '../state/marks';
-import { validSync, type SyncBody } from '../state/replicas';
+import { validBackup, type BackupBody } from '../state/backup';
 import { validCapture, type CaptureBody } from '../state/capture';
 import { validRule, type SeatRule } from '../state/access';
 import { MAX_ROLL, MAX_TEXT, PART_CHARS, partsFor, validFile, validImage, validItem, type ChatFile, type ChatImage, type ChatItem } from '../state/chat';
@@ -35,6 +35,7 @@ import { allowed, FILE_ERRORS, kindOf, MAX_LISTED, MAX_PICTURE_BYTES, sentMax, v
 //     An older GM page would never answer, and the player would wait with no hint to reload.
 //     The roster also names the streams of the GM's screen and music, and the GM's page vouches
 //     for the connections that carry them. An older page would show neither.
+//     A sent file waits for the receiver's answer, and files are backed up to the GM only.
 export const PROTOCOL = 12;
 
 interface Base {
@@ -256,13 +257,14 @@ export type CopyBody =
   | { op: 'reject' };
 export type CopyMsg = Base & { t: 'copy'; id: string } & CopyBody;
 
-export type SyncMsg = Base & { t: 'sync' } & SyncBody;
+/** Backup to the GM (F17): between a permanent player's page and the GM's page only. */
+export type BackupMsg = Base & { t: 'backup' } & BackupBody;
 export type CaptureMsg = Base & { t: 'capture' } & CaptureBody;
 export interface MarksMsg extends Base { t:'marks'; ink:string; i:number; n:number; data:string }
 export interface InkRequest extends Base { t:'mget' }
 export interface EditMsg extends Base { t:'mark'; scene:string; edit:Edit }
 export interface RelayMsg extends Base { t:'relay'; channel:string; ready:boolean }
-export type Msg = GmProofMsg | FeedMsg | TrackRequest | TrackMsg | DeleteMsg | InkRequest | RelayMsg | MarksMsg | EditMsg | CaptureMsg | SyncMsg | SpectatorMsg | ArchiveMsg | AccessMsg | PresenceMsg | TableChatMsg | ChatAckMsg | CopyMsg | MediaMsg | ByeMsg | PingMsg | HelloMsg | ApprovalMsg | SeatsMsg | RosterMsg | DeniedMsg | EndMsg | SayMsg | ChatMsg | PartMsg | GetMsg | GoneMsg | RingMsg | MuteMsg | BoardMsg | BoardViewMsg | BoardAckMsg | BoardGetMsg | FileReqMsg | FileResMsg | FilePartMsg | PicGetMsg | PicPartMsg | BigMsg;
+export type Msg = GmProofMsg | FeedMsg | TrackRequest | TrackMsg | DeleteMsg | InkRequest | RelayMsg | MarksMsg | EditMsg | CaptureMsg | BackupMsg | SpectatorMsg | ArchiveMsg | AccessMsg | PresenceMsg | TableChatMsg | ChatAckMsg | CopyMsg | MediaMsg | ByeMsg | PingMsg | HelloMsg | ApprovalMsg | SeatsMsg | RosterMsg | DeniedMsg | EndMsg | SayMsg | ChatMsg | PartMsg | GetMsg | GoneMsg | RingMsg | MuteMsg | BoardMsg | BoardViewMsg | BoardAckMsg | BoardGetMsg | FileReqMsg | FileResMsg | FilePartMsg | PicGetMsg | PicPartMsg | BigMsg;
 type Body<M extends Msg> = M extends Msg ? Omit<M, 'app' | 'v' | 'from'> : never;
 
 export function make<M extends Msg>(from: string, body: Body<M>): M {
@@ -298,8 +300,8 @@ export function parse(data: unknown): Parsed {
         ? {ok:true, msg:d as unknown as EditMsg} : bad;
     case 'capture':
       return validCapture(d as unknown as CaptureBody) ? { ok: true, msg: d as unknown as CaptureMsg } : bad;
-    case 'sync':
-      return validSync(d as unknown as SyncBody) ? { ok: true, msg: d as unknown as SyncMsg } : bad;
+    case 'backup':
+      return validBackup(d as unknown as BackupBody) ? { ok: true, msg: d as unknown as BackupMsg } : bad;
     case 'deleteChat':
       return Number.isSafeInteger(d.period) && typeof d.id === 'string' && d.id.length <= 120 ? {ok:true,msg:d as unknown as DeleteMsg} : bad;
     case 'spectators': {
