@@ -190,7 +190,7 @@ try {
   assert.ok(await page.$(approve + ':checked'));
   const guestKey = await page.$eval('[data-guest=guest] [data-link]', b =>
     new URLSearchParams(new URL(b.dataset.link).hash.slice(1)).get('k'));
-  assert.ok(await page.$('[data-rec-quality=best]'));
+  assert.equal(await page.$eval('[data-obs-default]', el => el.value), 'best');
   const sections = ['people', 'you', 'look', 'devices', 'quality', 'recording', 'files', 'game'];
   assert.deepEqual(await page.$$eval('[data-nav]', nodes => nodes.map(n => n.dataset.nav)), sections);
   assert.deepEqual(await page.$$eval('[data-card]', nodes => nodes.map(n => n.dataset.card)), sections);
@@ -281,7 +281,12 @@ try {
     delete navigator.mediaDevices.getUserMedia;
   });
   await page.waitForFunction(() => window.lateMic.readyState === 'ended');
-  assert.ok(await page.$('[data-card=devices] details.media-options:not([open])'));
+  const advanced = '[data-card=quality] details.media-settings';
+  assert.ok(await page.$(advanced + ':not([open]) [data-set=upload-budget]'));
+  await page.click(advanced + ' summary');
+  await page.click(advanced + ' input[name=upload-priority][value=recording]');
+  await wait(advanced + ' input[name=upload-priority][value=recording]:checked');
+  await page.click(advanced + ' summary');
   assert.ok(await page.$('input[name=audio-quality][value=auto]:checked'));
   await page.click('input[name=audio-quality][value=voice]');
   await wait('input[name=audio-quality][value=voice]:checked');
@@ -300,64 +305,49 @@ try {
   const row = '[data-player=Ann]';
   await wait(row + ' [data-link]');
   const original = await page.$eval(row + ' [data-link]', b => b.dataset.link);
-  assert.equal(await page.$(row + ' [data-act=link-options]'), null);
-  await page.click('[aria-label="More for Ann"]');
-  await (await wait(row + ' [data-act=link-options]')).click();
-  assert.equal(await page.$(row + ' dialog input[type=checkbox]'), null);
-  await page.select(row + ' dialog select', 'low');
-  const custom = await page.$eval(row + ' [data-custom-link]', b => b.dataset.customLink);
   const fields = value => new URLSearchParams(new URL(value).hash.slice(1));
-  assert.equal(fields(custom).get('receive'), 'low');
-  assert.equal(fields(custom).get('k'), fields(original).get('k'));
-  assert.equal(fields(original).has('receive'), false);
-  await page.keyboard.press('Escape');
-
-  await page.waitForSelector(row + ' .popover', { hidden: true });
-  const guest = '[data-guest=guest]';
-  const guestUrl = await page.$eval(guest + ' [data-link]', b => b.dataset.link);
-  await page.click(guest + ' .picker > button');
-  await page.click(guest + ' [data-act=link-options]');
-  await page.select(guest + ' dialog select', 'low');
-  const limited = await page.$eval(guest + ' [data-custom-link]', b => b.dataset.customLink);
-  assert.equal(fields(limited).get('receive'), 'low');
-  assert.equal(fields(limited).get('k'), fields(guestUrl).get('k'));
-  await page.keyboard.press('Escape');
-  await page.waitForSelector(guest + ' .popover', { hidden: true });
-  assert.equal(await page.$eval(guest + ' [data-link]', b => b.dataset.link), guestUrl);
+  for (const selector of [row, '[data-guest=guest]', '[data-guest=watch]']) {
+    assert.equal(fields(await page.$eval(selector + ' [data-link]', b => b.dataset.link)).has('receive'), false);
+    await page.click(selector + ' .picker > button');
+    assert.equal(await page.$(selector + ' [data-act=link-options]'), null);
+    assert.ok(await page.$(selector + ' .popover [data-act^=new-]'));
+    await page.click(selector + ' .picker > button');
+  }
 
   const fullTable = '[data-section=record-all]';
   const recordingLinks = () => page.$$eval('[data-card=recording] [data-link]', nodes => nodes.map(n => n.dataset.link));
   const beforeReset = await recordingLinks();
   assert.ok(beforeReset.length > 1);
-  const options = await wait(fullTable + ' [data-act=link-options]');
-  assert.equal(await options.evaluate(button => button.textContent), 'Copy with preset…');
   assert.equal(fields(beforeReset[0]).has('receive'), false);
-  await options.click();
-  await wait(fullTable + ' dialog[open] select');
-  await page.select(fullTable + ' dialog select', 'call');
-  const obsCopy = await page.$eval(fullTable + ' [data-custom-link]', b => b.dataset.customLink);
-  assert.equal(fields(obsCopy).get('receive'), 'call');
-  await page.keyboard.press('Escape');
-  await options.click();
-  assert.equal(await page.$eval(fullTable + ' dialog select', el => el.value), 'best');
-  await page.keyboard.press('Escape');
-  assert.deepEqual(await recordingLinks(), beforeReset);
+  const preset = ' .gs-rec-actions select';
+  const label = () => page.$eval(fullTable + preset, el => el.selectedOptions[0].textContent);
+  assert.equal(await label(), 'Default · Best');
   await page.click('[data-act=streams]');
   await page.click('[data-section=recording] summary');
-  const presets = ['call','best','balanced','low'];
-  for (const source of ['[data-stream=screen]', '[data-stream=faces]', '[data-stream]:has(.avatar)', '[data-section=recording]']) {
-    await page.click(source + ' [data-act=link-options]');
-    const picker = source + ' dialog[open] select';
-    assert.deepEqual(await page.$eval(picker, el => [...el.options].map(o => o.value)), presets);
+  const customSource = '[data-section=recording]';
+  for (const source of [fullTable, '[data-stream=screen]', '[data-stream=faces]', '[data-stream]:has(.avatar)', customSource]) {
+    const picker = source + preset;
+    assert.deepEqual(await page.$eval(picker, el => [...el.options].map(o => o.value)), ['', 'call','best','balanced','low']);
     await page.select(picker, 'balanced');
-    const url = await page.$eval(source + ' [data-custom-link]', b => b.dataset.customLink);
+    const url = await page.$eval(source + ' [data-link]', b => b.dataset.link);
     assert.equal(fields(url).get('receive'), 'balanced');
-    assert.equal(fields(url).get('k'), fields(obsCopy).get('k'));
-    await page.keyboard.press('Escape');
+    assert.equal(fields(url).get('k'), fields(beforeReset[0]).get('k'));
+    await page.select(picker, '');
   }
-  assert.equal(await page.$(':is([data-stream=sound], [data-stream=music]) [data-act=link-options]'), null);
+  const screen = '[data-stream=screen]';
+  await page.select(screen + preset, 'best');
+  await page.select('[data-obs-default]', 'low');
+  await page.waitForFunction(s => document.querySelector(s).selectedOptions[0].textContent === 'Default · Low', {}, fullTable + preset);
+  assert.equal((await recordingLinks())[0], beforeReset[0]);
+  assert.equal(fields(await page.$eval(screen + ' [data-link]', b => b.dataset.link)).get('receive'), 'best');
+  await page.select(screen + preset, '');
+  await page.select('[data-obs-default]', 'best');
+  await page.waitForFunction(s => document.querySelector(s).value === 'best', {}, '[data-obs-default]');
+  assert.equal(await page.$(':is([data-stream=sound], [data-stream=music])' + preset), null);
+  await page.select(customSource + preset, 'call');
   await page.select('[data-rec-show]', 'sound');
-  assert.equal(await page.$('[data-section=recording] [data-act=link-options]'), null);
+  assert.equal(await page.$(customSource + preset), null);
+  assert.equal(fields(await page.$eval(customSource + ' [data-link]', b => b.dataset.link)).has('receive'), false);
   await page.select('[data-rec-show]', 'all');
   await page.click('[data-act=streams]');
   await act('new-rec-link');
@@ -371,7 +361,7 @@ try {
   assert.equal(afterReset.length, beforeReset.length);
   assert.ok(afterReset.every((link, i) => fields(link).get('k') !== fields(beforeReset[i]).get('k')));
   assert.equal(await page.$eval(row + ' [data-link]', b => b.dataset.link), original);
-  console.log('Full table options change one copy. Only a confirmed reset replaces all OBS links.');
+  console.log('OBS presets apply to individual copies. Invitations have no quality controls. Only a confirmed reset replaces all OBS links.');
 
   await wait('[data-act=workspace-change]:enabled');
   await page.evaluate(() => {
@@ -409,7 +399,8 @@ try {
   await wait(idle);
   assert.equal(await page.evaluate(() => window.testRoom.audioQuality), 'voice');
   await act('open-settings');
-  await wait('[data-card=devices] details.media-options + details.media-options');
+  await wait('[data-card=devices] details.media-options');
+  assert.ok(await page.$('input[name=upload-priority][value=recording]:checked'));
   // The GM's choices about backups stay as they were, also while the table is open.
   assert.ok(await page.$('[data-anchor=files] [data-backups] [data-act=backups-take]:checked'));
   assert.equal(await page.$eval('[data-set=backup-megabytes]', el => el.value), '250');
@@ -508,7 +499,7 @@ try {
   const firstObs = liveObs + ' input[name=obs-video-g_rec_one]';
   await wait(firstObs + ':checked');
   assert.deepEqual(await page.$$eval(firstObs, inputs => inputs.map(i => i.labels[0].textContent)),
-    ['Call', 'Best', 'Balanced', 'Low']);
+    ['Match call', 'Best', 'Balanced', 'Low']);
   const modes = () => page.$$eval(liveObs + ' input:checked', inputs => inputs.map(i => i.value));
   assert.deepEqual(await modes(), ['best','best']);
   page.once('dialog', d => d.dismiss());
@@ -517,7 +508,7 @@ try {
   page.once('dialog', d => d.accept());
   await page.click(firstObs + '[value=call]');
   assert.deepEqual(await modes(), ['call','best']);
-  await page.click('[data-rec-quality=balanced]');
+  await page.select('[data-obs-default]', 'balanced');
   await wait(liveObs + ' input[value=balanced]:checked');
   assert.deepEqual(await modes(), ['call','balanced']);
   assert.deepEqual(await recordingLinks(), links);
@@ -525,7 +516,7 @@ try {
   await page.click(liveObs + ' button');
   assert.deepEqual(await modes(), ['balanced','balanced']);
   assert.equal(await page.$(liveObs + ' button'), null);
-  await page.click('[data-rec-quality=best]');
+  await page.select('[data-obs-default]', 'best');
   await wait(liveObs + ' input[value=best]:checked');
   await page.evaluate(() => {
     const room = window.testRoom;

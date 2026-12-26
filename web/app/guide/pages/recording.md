@@ -2,7 +2,7 @@
 
 ## Record the full table
 
-1. Tell participants that you plan to record and who will see the recording or log. In **Game settings → Recording & Logs**, choose **Full table → Copy OBS link**.
+1. Tell participants that you plan to record and who will see the recording or log. In **Game settings → Recording & Logs**, choose **Full table → Copy link**.
 2. In OBS, add a **Browser** source. Paste the link, set its dimensions to your intended recording size and enable **Control audio via OBS** to mix it there.
 3. Start the session. The source waits while the table is idle and then follows the GM's board view. Record a short test with each voice, the music and a board or screen change.
 4. Stop the test and play the actual file. Check voices, music level, sync, map edges and names. The OBS source receives media. OBS's recording control writes the video file.
@@ -19,9 +19,9 @@ Select one **Sound only** for voices, music and shared audio, and keep the visua
 
 ## Choose a quality profile
 
-**Copy OBS link** and **Copy link** follow **OBS video default**, initially **Best**. Changing the default also affects open sources that follow it. **Call** follows the table’s video quality. **Balanced** and **Low** reduce bandwidth.
+Choose **Default video quality** for OBS. It starts at **Best**. **Match call** follows the table’s video quality. **Balanced** and **Low** reduce bandwidth.
 
-Choose **Copy with preset…** to give one copy its own quality setting. For example, set the default to **Call** and copy the GM camera link with **Best**. The camera keeps Best when you change the default. Device limits and network conditions still apply. Audio-only links have no video preset.
+Each video source shows **Default** and the current profile. These links follow changes to the default even while live. To give a source its own profile, pick it beside that source and choose **Copy link**. For example, use **Match call** as the default and **Best** for the GM camera. Paste the new link into OBS to use it. Earlier copies keep their settings. Device limits and network conditions still apply. Audio-only links have no video preset.
 
 **Experimental** — when live stream reconfiguration is available, the GM can change quality for an active video source in the **Live** section. **Restore link settings** hands control back to the link. Requested limits and observed throughput can differ. Compare **Connection statistics** and play back a short recording after changing quality.
 

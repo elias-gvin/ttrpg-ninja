@@ -62,14 +62,15 @@ describe('the GM’s key in invitations', () => {
     expect(pinOf(recordingLink(base, newGuestKey(ready, 'rec'), rec))).toBe(pin);
   });
 
-  it('a shared link keeps the key through Invitation settings, and a damaged key makes the link invalid', async () => {
+  it('an older invitation keeps its video limit and GM key, and a damaged key makes the link invalid', async () => {
     const { g } = game();
     const ready = await prepareAccess(g);
     const url = guestLink(base, ready, ready.guestLinks[1]);
     const link = parseLink(new URL(url).hash)!;
     expect(link).toMatchObject({ guest: 'watch', role: 'watch', pin: ready.access!.pin });
     expect([link.proof, link.seatSecret]).toEqual([undefined, undefined]);
-    expect(pinOf(buildLink(url, { ...link, receive: 'low' }))).toBe(ready.access!.pin);
+    const old = buildLink(url, { ...link, receive: 'low' });
+    expect(parseLink(new URL(old).hash)).toMatchObject({ receive: 'low', pin: ready.access!.pin });
     // A link cut short in a chat is told apart from the GM's own address, which names no room.
     const cut = new URL(url.slice(0, -5)).hash;
     expect([parseLink(cut), damagedLink(cut), damagedLink(new URL(url).hash), damagedLink('#store=test')]).toEqual([null, true, false, false]);

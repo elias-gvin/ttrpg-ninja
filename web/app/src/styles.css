@@ -878,7 +878,7 @@ input[type=checkbox].toggle:disabled { opacity: .45; }
 [data-section=obs-quality] { max-width: none; }
 [data-section=quality] details p { margin-top: 6px; }
 .gs-card .quality-row { padding-block: 10px; }
-.quality-row .set-label { flex: 1 1 220px; }
+.quality-row .set-label, [data-section=obs-quality] .set-label { flex: 1 1 220px; }
 .quality-row .small { margin-top: 2px; }
 .quality-row .seg { flex: 0 1 302px; min-width: 0; }
 .quality-row label { position: relative; flex: 1 1 0; min-width: max-content; }
@@ -893,6 +893,9 @@ input[type=checkbox].toggle:disabled { opacity: .45; }
   .quality-row .seg { flex: 1 1 100%; }
   .gs-card .quality-row { padding-inline: 10px; gap: 8px; }
   .quality-row span { padding-inline: 3px; }
+}
+@container (max-width: 290px) {
+  .quality-row .seg:has(label:nth-child(4)) { display: grid; grid-template-columns: repeat(2, 1fr); }
 }
 .set:is([data-set=mic], [data-set=cam], [data-set=sound]) { container-type: inline-size; }
 .set .device-row { flex-wrap: nowrap; }
@@ -923,7 +926,9 @@ button.quiet.gs-files-btn[aria-expanded=true] { color: var(--accent); }
 .settings [data-card=recording] .gs-check { flex-direction: column; }
 [data-card=recording] .set-title + .gs-check { gap: 8px; }
 .gs-rec-reset, .gs-rec-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
-.gs-rec-actions { margin-left: auto; }
+.gs-rec-actions { margin-left: auto; max-width: 100%; }
+.gs-rec-actions select { width: auto; max-width: 100%; padding: 6px 8px; background: var(--bg); font-size: 13px; }
+details.media-settings > * + * { margin-top: 8px; }
 .gs-rec-reset > button { padding: 6px 10px; }
 .gs-rec-reset .row.end { flex-wrap: wrap; }
 .settings section.gs-front { flex-direction: row; align-items: center; gap: 12px; flex-wrap: wrap; background: var(--raised); border-radius: 10px; padding: 14px 16px; }
@@ -938,7 +943,8 @@ button.quiet.gs-files-btn[aria-expanded=true] { color: var(--accent); }
 @media (max-width: 600px) {
   [data-card=recording] .gs-fold-body { margin-left: 0; }
   [data-card=recording] .link-title { white-space: normal; overflow-wrap: anywhere; }
-  [data-card=recording] .seg button { padding-inline: 8px; }
+  [data-stream] .faint:not(:empty) { flex-basis: 100%; }
+  [data-stream].line { gap: 5px 10px; }
   [data-card=recording] .gs-rec-actions { gap: 4px; }
 }
 .gs-card .rowbox { background: var(--raised); border-color: transparent; }

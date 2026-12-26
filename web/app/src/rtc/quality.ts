@@ -29,7 +29,7 @@ export function videoRequest(value: unknown): VideoRequest | undefined {
 /** OBS uses a shared default, a preset in the link or a temporary GM override. */
 export type RecordingQuality = Exclude<VideoRequest, 'high'>;
 export const RECORDING_QUALITIES: { id: RecordingQuality; label: string }[] = [
-  { id: 'call', label: 'Call' }, { id: 'best', label: 'Best' },
+  { id: 'call', label: 'Match call' }, { id: 'best', label: 'Best' },
   { id: 'balanced', label: 'Balanced' }, { id: 'low', label: 'Low' },
 ];
 

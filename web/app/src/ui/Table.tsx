@@ -10,7 +10,7 @@ import { useCallMedia } from './useCallMedia';
 import { keep, loadPrefs, recall, saveIdentity, savePrefs } from '../state/prefs';
 import { Session, type GmSide, type GmResume, type Phase } from '../state/session';
 import { tighter } from '../rtc/quality';
-import { MediaSettings } from './MediaSettings';
+import { MediaSettings, VideoLimits } from './MediaSettings';
 import { BoardSlot } from './BoardSlot';
 import { download } from './download';
 import { Chat, ChatDeliveryNotice, type DraftRecovery } from './Chat';
@@ -575,7 +575,12 @@ export function Table({ link, id, joined, onLeft, onMoved, onConflict, gmDraft, 
       {visible && panel === 'settings' && (
         <Settings
           bandwidth={bandwidth && <LowBandwidth action="settings-data" {...bandwidth} />}
-          media={<MediaSettings session={session} watch={watch} />}
+          media={<MediaSettings session={session} watch={watch}>
+            <details className="file-options media-options">
+              <summary>Video limits on this device</summary>
+              <VideoLimits watch={watch} />
+            </details>
+          </MediaSettings>}
           files={session.files.personal ? <PlayerFileSettings session={session} expanded={showStorage} /> : null}
           watch={watch}
           isGm={session.isGm}

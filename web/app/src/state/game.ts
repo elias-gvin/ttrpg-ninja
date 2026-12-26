@@ -233,9 +233,9 @@ export function guestLink(base: string, game: Game, g: GuestLink): string {
  * A recording link for OBS (N2). Every choice gives a different link with the same key,
  * so the GM can add as many OBS sources as he likes; all die with "Reset all links".
  */
-export function recordingLink(base: string, game: Game, rec: RecChoices): string {
+export function recordingLink(base: string, game: Game, rec: RecChoices, receive?: RecordingQuality): string {
   const g = game.guestLinks.find((x) => x.id === REC);
-  return buildLink(base, { ...common(game), guest: REC, key: g?.key ?? '', role: 'watch', rec });
+  return buildLink(base, { ...common(game), guest: REC, key: g?.key ?? '', role: 'watch', rec, receive });
 }
 
 /** The link the GM's own page joins with. */
