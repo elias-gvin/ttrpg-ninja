@@ -52,6 +52,7 @@ export class UnsavedNotes {
   readonly failingOpen = new Set<string>();
   private timer: ReturnType<typeof setTimeout> | null = null;
   private running: Promise<void> | null = null;
+  private readonly closing = new Map<string, Promise<void>>();
   private readonly listeners = new Set<() => void>();
   private readonly warn = (e: BeforeUnloadEvent) => {
     if (this.notes.size) e.preventDefault();
@@ -66,10 +67,26 @@ export class UnsavedNotes {
   }
 
   /** An editor closed with this text not saved: keep it, and try now unless it is stuck. */
-  keep(name: string, u: Unsaved): void {
-    this.notes.set(name, { ...u });
+  keep(name: string, draft: Unsaved, pending?: { write: Promise<FileEntry>; text: string }): void {
+    const u = { ...draft };
+    this.notes.set(name, u);
+    // Keep the reload guard and the draft alive while a closing editor's write finishes.
+    // Its result is the base for the next edit, even if the user pressed Undo meanwhile.
+    if (pending) {
+      this.closing.set(name, pending.write.then(entry => {
+        if (this.notes.get(name) !== u) return;
+        if (pending.text === u.text) this.notes.delete(name);
+        else {
+          u.base = entry.at;
+          return this.save(name, u);
+        }
+      }, e => this.failed(u, e)).finally(() => {
+        this.closing.delete(name);
+        this.changed();
+        if (this.notes.get(name) === u && !u.stuck) this.soon(this.retryMs);
+      }));
+    } else if (!u.stuck) this.soon(0);
     this.changed();
-    if (!u.stuck) this.soon(0);
   }
 
   /** An open editor's save failed (true) or went through again (false). */
@@ -94,7 +111,8 @@ export class UnsavedNotes {
   }
 
   /** Waits for a round of saves under way, so a read after it sees the file as saved. */
-  async settle(): Promise<void> {
+  async settle(name: string): Promise<void> {
+    await this.closing.get(name);
     await this.running;
   }
 
@@ -121,19 +139,25 @@ export class UnsavedNotes {
 
   private async tryAll(): Promise<void> {
     for (const [name, u] of [...this.notes]) {
-      if (u.stuck) continue;
-      try {
-        await this.write(name, u.text, u.base);
-        if (this.notes.get(name) === u) this.notes.delete(name);
-      } catch (e) {
-        const code = this.problem(e);
-        if (this.notes.get(name) !== u) continue;
-        u.failed = true;
-        // Nothing to hope for: kept until the note is opened again (the editor asks) or the page closes.
-        if (!passing(code)) u.stuck = code ?? 'failed';
-      }
+      if (u.stuck || this.closing.has(name)) continue;
+      await this.save(name, u);
     }
     this.changed();
+  }
+
+  private async save(name: string, u: Unsaved) {
+    try {
+      await this.write(name, u.text, u.base);
+      if (this.notes.get(name) === u) this.notes.delete(name);
+    } catch (e) {
+      this.failed(u, e);
+    }
+  }
+
+  private failed(u: Unsaved, e: unknown) {
+    const code = this.problem(e);
+    u.failed = true;
+    if (!passing(code)) u.stuck = code ?? 'failed';
   }
 
   private changed(): void {

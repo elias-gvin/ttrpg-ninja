@@ -50,7 +50,7 @@ Open the base URL for the GM workspace. Verify that personal, guest, spectator a
 
 ## Compatibility
 
-Join from two different releases with compatible protocols. Then try an incompatible client. Verify the mismatch is explained before admission and no active participant is forced to reload. Open a disposable newer-format workspace in an older release and check that all original files remain unchanged.
+Open a saved game after an update and rejoin with an existing invitation. Then try an incompatible tab, including during a device switch. Verify the mismatch is explained before admission and no active participant is forced to reload. Open a disposable newer-format workspace in an older release and check that all original files remain unchanged.
 
 ## Admission without the GM
 

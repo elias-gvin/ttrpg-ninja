@@ -147,7 +147,7 @@ try {
   // The GM takes the players' backups by default, and is told that their own files have none.
   await wait('[data-anchor=files] [data-backups]');
   assert.ok(await page.$('[data-anchor=files] [data-act=backups-take]:checked'));
-  assert.match(await page.$eval('[data-anchor=files] [data-no-backup]', el => el.innerText), /not backed up anywhere.*in your game folder/s);
+  assert.match(await page.$eval('[data-anchor=files] [data-no-backup]', el => el.innerText), /Back up your campaign folder.*no automatic backup for the GM/s);
   assert.match(await page.$eval('[data-backups]', el => el.innerText), /No backups yet/);
   const approve = '[data-section=guests] input[type=checkbox]';
   assert.equal(await page.$eval(approve, el => el.checked), false);
@@ -758,6 +758,7 @@ try {
     for (const k of Object.keys(localStorage)) {
       if (k.startsWith('table.clock.')) localStorage.removeItem(k);
     }
+    old.closed = 0;
     old.aliveAt = Date.now() - 125_000;
     old.startedAt = old.aliveAt - 60_000;
     localStorage.setItem(key, JSON.stringify(old));
@@ -786,7 +787,13 @@ try {
   await phone.waitForSelector('[data-act=files-browser]:enabled', { visible: true });
   await phone.waitForSelector('[data-act=files-folder]:disabled', { visible: true });
   assert.match(await phone.$eval('[data-storage]', el => el.innerText), /Folder selection is unavailable/);
-  assert.match(await phone.$eval('[data-storage] [data-backup-told]', el => el.innerText), /copied to the GM’s game folder.*The GM can read them/s);
+  assert.match(await phone.$eval('[data-storage] [data-backup-told]', el => el.innerText), /The GM can read/);
+  const setupBackup = '[data-storage] [data-act=backup-on]';
+  assert.ok(await phone.$(setupBackup + ':checked'));
+  await phone.tap(setupBackup);
+  await phone.waitForSelector(setupBackup + ':not(:checked)');
+  await phone.tap(setupBackup);
+  await phone.waitForSelector(setupBackup + ':checked');
   await phone.tap('[data-act=files-browser]');
   await phone.waitForSelector('[data-act=file-new-note]:enabled', { visible: true });
   await phone.tap('[data-act=file-new-note]');
@@ -829,10 +836,10 @@ try {
   await rm(unpacked, { recursive: true, force: true });
   // The backup is on for a player, waits in Low bandwidth mode, and says that the GM can read the files.
   assert.ok(await phone.$('[data-set=files] [data-act=backup-on]:checked'));
-  assert.match(await phone.$eval('[data-backup] summary', el => el.innerText), /Backup to the GM · waits in Low bandwidth mode/);
-  assert.match(await phone.$eval('[data-backup]', el => el.textContent), /the GM can read them/);
+  assert.match(await phone.$eval('[data-backup] summary', el => el.innerText), /Backup paused/);
+  assert.match(await phone.$eval('[data-backup]', el => el.textContent), /The GM can read/);
   // Until the first complete backup the files are in one place only, and the page says so.
-  assert.match(await phone.$eval('[data-set=files] [data-no-backup]', el => el.innerText), /not backed up anywhere/);
+  assert.match(await phone.$eval('[data-set=files] [data-no-backup]', el => el.innerText), /No complete backup confirmed/);
   await phone.tap('[data-act=files-change]');
   await phone.waitForSelector('[data-act=files-folder]:disabled', { visible: true });
   assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
@@ -872,7 +879,7 @@ try {
     const music = new AudioContext().createMediaStreamDestination().stream;
     room.watchMusic = id => { room.music = id ? music : null; };
     room.onMessage(make(gm, {
-      t: 'roster', startedAt: Date.now(), gmName: 'GM', music: true, musicFeed: `${gm}_abcdefghij_music`,
+      t: 'roster', closed: 0, startedAt: Date.now(), gmName: 'GM', music: true, musicFeed: `${gm}_abcdefghij_music`,
       people: [{ id: params.get('id'), name: 'Ann', role: 'player' }],
     }), 'local-gm');
     room.trySend = msg => msg.t === 'say';
@@ -928,7 +935,7 @@ try {
   const gmOff = await localPage(unsynced);
   await gmOff.goto(base + '#store=test&fake=1');
   await gmOff.waitForSelector('[data-anchor=files] [data-no-backup]', { visible: true });
-  assert.match(await gmOff.$eval('[data-anchor=files] [data-no-backup]', el => el.innerText), /not backed up anywhere.*in your game folder/s);
+  assert.match(await gmOff.$eval('[data-anchor=files] [data-no-backup]', el => el.innerText), /Back up your campaign folder.*no automatic backup for the GM/s);
   assert.equal(await gmOff.$('[data-backups]'), null);
   await gmOff.close();
   // A new device: the note is there when the place is chosen and stays in the file settings.
@@ -944,11 +951,11 @@ try {
   await playerOff.waitForSelector('[data-act=file-settings]:enabled', { visible: true });
   await playerOff.tap('[data-act=file-settings]');
   await playerOff.waitForSelector('[data-set=files] [data-no-backup]', { visible: true });
-  assert.match(await playerOff.$eval('[data-set=files] [data-no-backup]', el => el.innerText), /not backed up anywhere.*in this browser on this device/s);
+  assert.match(await playerOff.$eval('[data-set=files] [data-no-backup]', el => el.innerText), /No automatic GM backup.*in this browser on this device/s);
   assert.equal(await playerOff.$('[data-backup], [data-storage] [data-no-backup]'), null);
   await fresh.close();
   assert.deepEqual(errors, []);
-  console.log('Without backups, the GM and a player are told their files are not backed up anywhere.');
+  console.log('With backups disabled, players see where files live and GMs see how to preserve their campaign.');
   await page.evaluate(async () => {
     const root = await navigator.storage.getDirectory();
     const source = await root.getDirectoryHandle('table-test');
@@ -994,18 +1001,34 @@ try {
   const sharedLinks = (await page.$$eval('[data-link]', els => els.map(el => el.dataset.link))).filter(url => url.includes('guest='));
   assert.deepEqual([...new Set(sharedLinks.map(url => param(url, 'guest')))].sort(), ['guest', 'rec', 'watch']);
   for (const url of sharedLinks) assert.equal(param(url, 'pin'), pin);
+  await page.evaluate(() => {
+    window.showOpenFilePicker = async () => ['bad.pdf', 'good.md'].map(name => ({
+      getFile: async () => new File(['plain text'], name),
+    }));
+  });
+  await act('open-folder');
+  await page.waitForFunction(() => document.body.innerText.includes('Added 1 file.') && document.body.innerText.includes('bad.pdf'));
+  await page.evaluate(() => {
+    window.showOpenFilePicker = async ({ startIn }) => { window.browsedFolder = startIn.name; return []; };
+  });
   await act('move-game');
+  await act('browse-campaign');
+  await page.waitForFunction(() => window.browsedFolder);
   const folder = await page.$eval('[data-section=move] code', el => el.innerText);
   await page.evaluate(() => {
     window.savedFiles = [];
     HTMLAnchorElement.prototype.click = function () { window.savedFiles.push({ name: this.download, url: this.href }); };
   });
+  assert.ok(await page.$('[data-section=move] details:not([open]) [data-act=save-game-file]'));
+  await page.click('[data-section=move] summary');
+  assert.match(await page.$eval('[data-section=move] details', el => el.innerText), /player backups.*stay behind/);
   await act('save-game-file');
   await page.waitForFunction(() => window.savedFiles.length === 1);
   const gameFile = await page.evaluate(async () => ({ name: window.savedFiles[0].name, text: await (await fetch(window.savedFiles[0].url)).text() }));
   const savedGame = JSON.parse(gameFile.text);
   assert.equal(gameFile.name, 'game.json');
   assert.equal(folder, `games/${savedGame.id}/`);
+  assert.equal(await page.evaluate(() => window.browsedFolder), savedGame.id);
   assert.equal(savedGame.access.pin, pin);
   const machine = await browser.createBrowserContext();
   const other = await localPage(features, machine);
@@ -1046,20 +1069,51 @@ try {
   assert.deepEqual(await other.evaluate(state => {
     window.replacedRoom = window.testRoom;
     return [window.testRoom.opts.onHandover(state), JSON.parse(localStorage.getItem('table.gm.live')).startedAt];
-  }, JSON.stringify({ ...handedOver, startedAt: earlier })), [true, earlier]);
+  }, { ...handedOver, startedAt: earlier }), [true, earlier]);
   await other.waitForFunction(() => window.testRoom !== window.replacedRoom);
   await other.waitForSelector('.table[data-session=active]');
   assert.equal((await running()).startedAt, earlier);
+  // A tab that cannot load the game must not steal the active GM's Web Lock.
+  const second = await localPage(features, machine);
+  await second.goto(base + '#store=test&fake=1');
+  await second.waitForSelector('[data-act=take-over]');
+  await second.evaluate(() => {
+    const get = Storage.prototype.getItem;
+    Storage.prototype.getItem = function(key) {
+      return key === 'table.gm.live' ? null : get.call(this, key);
+    };
+  });
+  await second.click('[data-act=take-over]');
+  await second.waitForSelector('.warn');
+  assert.equal((await running()).startedAt, earlier);
+  await second.close();
+  await other.bringToFront();
+  if (!await other.$('[data-chat-input]')) await other.click('[data-act=chat-toggle]');
+  await other.waitForSelector('[data-chat-input]', { visible: true });
+  await other.type('[data-chat-input]', 'Recover my GM draft');
+  await other.evaluate(() => {
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File(['a private draft'], 'draft.md'));
+    document.querySelector('[data-chat-input]').dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true }));
+  });
+  await other.waitForSelector('[data-chat-paste]');
   // The GM's ID is in use elsewhere: the page offers the switch in the GM's words.
-  await other.evaluate(() => { window.testRoom.seatStatus = 'occupied'; window.testRoom.onChange(); });
+  await other.evaluate(() => { window.testRoom.seat = 'occupied'; window.testRoom.onChange(); });
   assert.match(await (await other.waitForSelector('[data-seat-status=occupied] h1')).evaluate(el => el.innerText), /already open on another device/);
+  await other.evaluate(() => { window.testRoom.seat = 'incompatible'; window.testRoom.onChange(); });
+  const mismatch = await other.waitForSelector('[data-seat-status=incompatible]');
+  assert.match(await mismatch.evaluate(el => el.innerText), /reload the older tab/);
+  assert.doesNotMatch(await mismatch.evaluate(el => el.innerText), /Open without handover/);
   // Another device took over from this one: the page leaves the table, says so and forgets the session.
   // It forgets its table only after it has left the room, so the answer to the other device gets out first.
-  await other.evaluate(() => { window.testRoom.seatStatus = 'moved'; window.testRoom.onChange(); });
+  await other.evaluate(() => { window.testRoom.seat = 'moved'; window.testRoom.onChange(); });
   await new Promise(resolve => setTimeout(resolve, 200));
   assert.equal(await other.$('[data-act=moved-ok]'), null);
   await other.evaluate(() => { window.testRoom.status = 'left'; window.testRoom.onChange(); });
-  await (await other.waitForSelector('[data-act=moved-ok]')).click();
+  await other.waitForSelector('[data-act=moved-ok]');
+  assert.equal(await other.$eval('textarea', el => el.value), 'Recover my GM draft');
+  assert.match(await other.$eval('body', el => el.innerText), /Download draft.md/);
+  await other.click('[data-act=moved-ok]');
   await other.waitForSelector('[data-act=start-session]:enabled');
   assert.equal(await other.evaluate(() => localStorage.getItem('table.gm.live')), null);
   // A game file that lost its key gets a new one. The GM is told that earlier links stopped working, until dismissed.
@@ -1087,6 +1141,7 @@ try {
   await writeFile(join(files, 'notes.json'), '{"hello":"there"}');
   await other.click('[data-act=picker]');
   await (await other.waitForSelector('[data-act=new-game]:enabled')).click();
+  await (await other.waitForSelector('[data-section=add-game-file]:not([open]) summary')).click();
   const fileInput = await other.waitForSelector('[data-act=add-game-file]');
   await fileInput.uploadFile(join(files, 'notes.json'));
   assert.match(await (await other.waitForSelector('[data-add-game=error]')).evaluate(el => el.innerText), /not a game\.json/);

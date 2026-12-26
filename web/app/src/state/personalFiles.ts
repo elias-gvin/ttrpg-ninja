@@ -8,7 +8,8 @@ type Parent = Directory & {
   queryPermission(options: { mode: 'readwrite' }): Promise<PermissionState>;
   requestPermission(options: { mode: 'readwrite' }): Promise<PermissionState>;
 };
-type Choice = { mode: 'browser' } | { mode: 'folder'; parent: Parent };
+// The location and the identity of its backup history are committed together.
+type Choice = ({ mode: 'browser' } | { mode: 'folder'; parent: Parent }) & { id?: string };
 type Picker = (options: { mode: 'readwrite'; id: string }) => Promise<Parent>;
 
 async function preference(key: string[], choice?: Choice): Promise<Choice | undefined> {
@@ -39,7 +40,7 @@ export class PersonalFiles {
   get canPick(): boolean { return !!this.picker; }
   private readonly key: string[];
   private current?: { dir: Directory; mode: Choice['mode'] };
-  private pending: Parent | null = null;
+  private pending: (Choice & { mode: 'folder' }) | null = null;
   async browse() {
     if (!this.current || this.inBrowser) return;
     const picker = (window as Window & { showOpenFilePicker?: (o: unknown) => Promise<unknown> }).showOpenFilePicker;
@@ -50,7 +51,8 @@ export class PersonalFiles {
   get inBrowser(): boolean { return this.current?.mode === 'browser'; }
 
   constructor(room: string, seat: string, private readonly changed: () => void,
-    private readonly pendingWrites: () => Promise<unknown> | undefined = () => undefined) {
+    private readonly pendingWrites: () => Promise<unknown> | undefined = () => undefined,
+    private readonly activated: (id: string | undefined, changed: boolean) => void = () => {}) {
     this.key = [room, seat];
   }
 
@@ -61,7 +63,7 @@ export class PersonalFiles {
       const choice = await preference(this.key);
       if (!choice) return;
       if (choice.mode === 'folder' && await choice.parent.queryPermission({ mode: 'readwrite' }) !== 'granted') {
-        this.pending = choice.parent;
+        this.pending = choice;
         this.location = choice.parent.name;
         return;
       }
@@ -73,11 +75,11 @@ export class PersonalFiles {
     return this.run(async () => {
       // Invoke the picker or permission request in the original click, before any storage work.
       if (mode === 'reconnect') {
-        const parent = this.pending;
-        if (!parent || await parent.requestPermission({ mode: 'readwrite' }) !== 'granted') {
+        const saved = this.pending;
+        if (!saved || await saved.parent.requestPermission({ mode: 'readwrite' }) !== 'granted') {
           throw new Error('Allow read and write access to reconnect this folder.');
         }
-        await this.open({ mode: 'folder', parent }, false);
+        await this.open(saved, false);
         return;
       }
       let choice: Choice;
@@ -113,7 +115,16 @@ export class PersonalFiles {
       const walk = async (dir: Directory, path: string) => {
         for await (const [name, entry] of dir as unknown as AsyncIterable<[string, FileSystemHandle]>) {
           if (entry.kind === 'directory') {
-            if (path || name !== 'removed-files') await walk(entry as Directory, path + name + '/');
+            if (!path && name === 'removed-files') continue;
+            // A removed note can leave snapshots in note-history/<note name>/.
+            if (path === 'note-history/') {
+              try { await root.getFileHandle(name); }
+              catch (e) {
+                if ((e as DOMException).name === 'NotFoundError') continue;
+                throw e;
+              }
+            }
+            await walk(entry as Directory, path + name + '/');
           } else {
             const file = await (entry as FileSystemFileHandle).getFile();
             entries.push({ path: path + name, blob: file, at: file.lastModified });
@@ -165,11 +176,15 @@ export class PersonalFiles {
   }
 
   private async activate(dir: Directory, choice: Choice, location: string, remember: boolean) {
-    if (remember) await preference(this.key, choice);
+    if (remember) {
+      choice.id = crypto.randomUUID();
+      await preference(this.key, choice);
+    }
     this.current = { dir, mode: choice.mode };
     this.host = new FilesHost(personalDisk(dir));
     this.location = location;
     this.pending = null;
+    this.activated(choice.id, remember);
   }
 
   private async exclusive<T>(task: () => Promise<T>): Promise<T> {

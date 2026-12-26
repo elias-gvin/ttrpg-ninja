@@ -1,4 +1,4 @@
-import { SeatSwitch, type SeatIdentity } from './seatSwitch';
+import { SeatRequest, SeatSwitch, type SeatIdentity, type Handover } from './seatSwitch';
 import { CameraRelay, relayConfig } from './relay';
 import { features } from '../config';
 import { loadPrefs } from '../state/prefs';
@@ -13,7 +13,7 @@ import { UploadBudget, allocate, upload, type Priority } from './bandwidth';
 import VDONinjaSDK from '@vdoninja/sdk';
 import type { RoomWant } from '../protocol/link';
 import { FEED_KINDS, FeedGate, feedId, feedToken, isAnyFeed, isFeedToken, type FeedKind } from './feeds';
-import { make, parse, type BigMsg, type ByeMsg, type MediaMsg, type Msg, type PingMsg } from '../protocol/messages';
+import { make, parse, PROTOCOL, type BigMsg, type ByeMsg, type MediaMsg, type Msg, type PingMsg } from '../protocol/messages';
 import { MUSIC_KBPS, musicSdp } from './music';
 import { AUDIO_KBPS, capFor, tighter, limitCap, shouldTell, type AudioQuality, type Cap, type Quality, type RecordingQuality, type VideoRequest } from './quality';
 
@@ -85,7 +85,7 @@ export interface RoomOptions {
    * The page that gave up this ID sent what it was doing. True when the caller carries
    * on from that on a new connection; this room then stays out of the way.
    */
-  onHandover?: (state: string) => boolean;
+  onHandover?: (state: Handover) => boolean;
   /**
    * A connection opened this page's screen or music and was told `token` there. The caller
    * says the same token on the connection that page knows this person by (see FeedGate).
@@ -185,9 +185,10 @@ export class Room {
   private guestStream: MediaStream | null = null;
 
   private readonly handoff?: SeatSwitch;
-  private switchViewer?: SDK;
-  private switchTimer?: ReturnType<typeof setTimeout>;
-  seatStatus?: 'occupied' | 'switching' | 'retry' | 'moved';
+  private seat?: 'occupied' | 'retry' | 'incompatible' | 'moved' | SeatRequest;
+  private get request() { return this.seat instanceof SeatRequest ? this.seat : undefined; }
+  get canRecoverSeat() { return this.request?.canRecover === true; }
+  get seatStatus() { return this.seat instanceof SeatRequest ? this.seat.status : this.seat; }
 
   constructor(private readonly opts: RoomOptions) {
     if (opts.seat) this.handoff = new SeatSwitch(opts.seat);
@@ -656,74 +657,71 @@ export class Room {
     if (uuid) this.gate.gone(uuid);
   }
 
-  private closeViewer() {
-    clearTimeout(this.switchTimer);
-    const viewer = this.switchViewer;
-    this.switchViewer = undefined;
-    void viewer?.disconnect().catch(() => undefined);
+  private versionWarning(reason: 'older-version' | 'newer-version') {
+    const flag = reason === 'older-version' ? 'olderVersionSeen' : 'newerVersionSeen';
+    if (this[flag]) return;
+    this[flag] = true;
+    this.onChange();
   }
 
-  // A separate data-only view reaches the original device even when the GM is away.
-  // Never publish under a second identity or send the personal link to a viewer.
+  // A separate data-only viewer reaches the current publisher without
+  // sending the personal link or opening a second seat.
   async switchHere() {
-    const seat = this.handoff;
-    if (!seat || !this.sdk || (this.seatStatus !== 'occupied' && this.seatStatus !== 'retry')) return;
-    this.seatStatus = 'switching';
-    this.onChange();
-    const viewer = this.switchViewer = new VDONinjaSDK({password:this.opts.password || undefined, salt:'vdo.ninja'});
-    const current = () => this.switchViewer === viewer;
-    const retry = () => { if (current()) void this.retrySeat(); };
-    this.switchTimer = setTimeout(retry, 12000);
-    let nonce: string | undefined;
-    viewer.addEventListener('dataChannelOpen', e => {
-      if (current()) viewer.sendData({move:'request'}, (e as CustomEvent).detail.uuid);
+    if (!this.handoff || !this.sdk || (this.seatStatus !== 'occupied' && this.seatStatus !== 'retry' && this.seatStatus !== 'incompatible')) return;
+    if (this.canRecoverSeat) return this.retrySeat();
+    const viewer = new VDONinjaSDK({password:this.opts.password || undefined, salt:'vdo.ninja'});
+    const request = this.seat = new SeatRequest(this.handoff, {
+      send: (msg, uuid) => viewer.sendData({...msg, v:PROTOCOL}, uuid),
+      close: () => { void viewer.disconnect().catch(() => undefined); },
+      changed: () => this.onChange(),
+      released: state => {
+        if (state === 'player') return void this.retrySeat();
+        if (!this.opts.onHandover?.(state)) {
+          this.seat = 'retry';
+          this.onChange();
+        }
+      },
+      claim: () => viewer.announce({streamID:this.opts.id}),
+      uuid: () => viewer.state.uuid,
     });
+    this.onChange();
+    viewer.addEventListener('dataChannelOpen', e => request.open((e as CustomEvent).detail.uuid));
     viewer.addEventListener('dataReceived', e => {
       const {data, uuid} = (e as CustomEvent).detail;
-      if (!current()) return;
-      if (nonce && data?.move === 'released' && nonce === data.nonce) {
-        clearTimeout(this.switchTimer);
-        void seat.handedOver(data, nonce).catch(() => undefined).then(state => {
-          if (!current()) return;
-          // Give the other device time to leave before anything publishes under its ID.
-          this.switchTimer = setTimeout(() => {
-            if (!current()) return;
-            if (state !== undefined && this.opts.onHandover?.(state)) this.closeViewer();
-            else retry();
-          }, 900);
-        });
-      } else if (!nonce) {
-        void seat.confirm(data).then(proof => {
-          if (!current() || !proof) return;
-          nonce = proof.nonce;
-          viewer.sendData(proof, uuid);
-        }).catch(retry);
+      if (data && typeof data === 'object' && 'move' in data && data.v !== PROTOCOL) {
+        if (this.request === request && request.asking) {
+          request.close();
+          this.seat = 'incompatible';
+          this.onChange();
+        }
+        return;
       }
+      void request.message(data, uuid).catch(() => request.fail());
     });
+    viewer.addEventListener('alert', () => request.fail());
     try {
       await viewer.connect();
-      // The signalling server only routes play requests to publishers in this room
-      // after the viewer joins it. The viewer itself never publishes a stream.
-      if (current()) await viewer.joinRoom({ room: this.opts.room });
-      if (current()) await viewer.view(this.opts.id, {audio:false, video:false});
-    } catch { retry(); }
+      if (request.asking) await viewer.joinRoom({room:this.opts.room});
+      if (request.asking) await viewer.view(this.opts.id, {audio:false, video:false});
+    } catch { request.fail(); }
   }
 
   async retrySeat() {
     const sdk = this.sdk;
-    if (!this.seatStatus || !sdk || !this.local || this.seatStatus === 'moved') return;
-    this.closeViewer();
-    this.seatStatus = undefined;
+    if (!this.seatStatus || !sdk || !this.local || this.seatStatus === 'moved' || this.seatStatus === 'incompatible') return;
+    if (this.request?.canRecover) return this.request.recover();
+    this.request?.close();
+    this.seat = undefined;
     try {
       await sdk.publish(this.local, {streamID:this.opts.id, label:this.opts.name});
     } catch {
-      this.seatStatus = 'retry';
+      this.seat = 'retry';
     }
     this.onChange();
   }
 
   async leave(): Promise<void> {
-    this.closeViewer();
+    this.request?.close();
     this.relay?.stop();
     void this.stopScreen();
     void this.stopMusic();
@@ -929,8 +927,8 @@ export class Room {
       sdk.addEventListener(name, (e) => fn((e as CustomEvent).detail as T));
 
     on<{ message?: string }>('alert', d => {
-      if (this.sdk !== sdk || !this.opts.seat || !d.message?.includes('Stream ID is already in use')) return;
-      this.seatStatus = 'occupied';
+      if (this.sdk !== sdk || this.seatStatus || !this.opts.seat || !d.message?.includes('Stream ID is already in use')) return;
+      this.seat = 'occupied';
       this.onChange();
     });
     on<{ streamID?: string; uuid?: string; list?: unknown[] }>('listing', (d) => {
@@ -940,6 +938,7 @@ export class Room {
       }
     });
     on<{ streamID?: string; uuid?: string }>('videoaddedtoroom', (d) => {
+      if (this.sdk === sdk && d.streamID === this.opts.id) this.request?.publisher(d.uuid);
       if (d.streamID && d.streamID === this.screenWanted && !this.screen) {
         // The share we were told about has just appeared: fetch it now, not at the next retry.
         this.screenTried = 0;
@@ -1000,25 +999,27 @@ export class Room {
         return this.believeFeeds();
       }
       if (this.handoff && d.data && typeof d.data === 'object' && 'move' in d.data) {
-        void this.handoff.receive(d.data, d.uuid, (data, uuid) => sdk.sendData(data, uuid), () => {
+        // Switch requests arrive outside the table protocol, before the viewer has a seat.
+        const send = (data: object, uuid: string) => this.sdk === sdk && !this.seatStatus && sdk.sendData({...data, v:PROTOCOL}, uuid);
+        if (!('v' in d.data) || d.data.v !== PROTOCOL) {
+          if (d.data.move === 'request') {
+            send({move:'update'}, d.uuid);
+            this.versionWarning('v' in d.data && Number(d.data.v) > PROTOCOL ? 'newer-version' : 'older-version');
+          }
+          return;
+        }
+        void this.handoff.receive(d.data, d.uuid, send, () => {
           if (this.sdk !== sdk) return;
-          this.seatStatus = 'moved';
+          this.seat = 'moved';
           this.onChange();
           // Let the acknowledgement drain before closing the channel.
           setTimeout(() => { if (this.sdk === sdk) void this.leave(); }, 150);
-        });
+        }).catch(() => { /* Keep this seat if signing or sending failed. */ });
         return;
       }
       const r = parse(d.data);
       if (!r.ok) {
-        if (r.reason === 'older-version' && !this.olderVersionSeen) {
-          this.olderVersionSeen = true;
-          this.onChange();
-        }
-        if (r.reason === 'newer-version' && !this.newerVersionSeen) {
-          this.newerVersionSeen = true;
-          this.onChange();
-        }
+        if (r.reason === 'older-version' || r.reason === 'newer-version') this.versionWarning(r.reason);
         return;
       }
       const msg = r.msg;

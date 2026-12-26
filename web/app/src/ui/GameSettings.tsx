@@ -8,11 +8,11 @@
 import { features } from '../config';
 import { PRIORITIES, priority, type Priority } from '../rtc/bandwidth';
 import { MediaSettings } from './MediaSettings';
-import { NoBackup } from './FileSharing';
 import { BACKUP_FILES, BACKUP_MEGABYTES, backupLimit, backupOverview, cleanBackupSettings, type BackupSettings, type SeatBackup } from '../state/backup';
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { gameFromFile, guestLink, newGame, newGuestKey, newPlayer, playerLink, REC, recordingLink, savesLog, type Game, type Player } from '../state/game';
-import { allowed, cleanName, freeName, GM_FILES, kindOf, limitFor, MAX_FILES } from '../state/files';
+import { fileMessage, FileWorkspace } from '../state/fileWorkspace';
+import { allowed, cleanName, freeName, GM_FILES, FilesHost, kindOf, limitFor } from '../state/files';
 import { sizeText } from '../state/chat';
 import { loadPrefs, savePrefs } from '../state/prefs';
 import { audioOnlySource, buildLink, parseLink, randomId, type RecChoices, type RecShow } from '../protocol/link';
@@ -216,7 +216,7 @@ export function GameSettings(p: Props) {
               </Card>
 
               <Card id="files">
-                <GmStorage key={game.id} store={store} game={game} readOnly={readOnly} />
+                <GmStorage session={liveHere ? p.session : null} key={game.id} store={store} game={game} readOnly={readOnly} />
                 {features.backup && <Backups key={'backups-' + game.id} store={store} game={game} readOnly={readOnly} onSave={p.onSave} />}
               </Card>
 
@@ -387,9 +387,10 @@ function AddGameFile(p: { onAdd: Props['onAddGame']; onAdded: () => void }) {
     }
   };
   return (
-    <div className="gs-add-file" data-section="add-game-file">
-      <span className="small dim">Moving a game from another machine?</span>
-      <button type="button" className="quiet" onClick={() => picker.current?.click()}>Add its game.json…</button>
+    <details className="gs-add-file" data-section="add-game-file">
+      <summary>Advanced · Transfer GM access only</summary>
+      <span className="small dim">Import people, links and settings. For files, backups, the board and logs, copy the whole campaign folder and reload.</span>
+      <button type="button" className="quiet" onClick={() => picker.current?.click()}>Import game.json…</button>
       <input ref={picker} type="file" accept=".json,application/json" hidden data-act="add-game-file"
         onChange={e => {
           const file = e.target.files?.[0];
@@ -398,13 +399,13 @@ function AddGameFile(p: { onAdd: Props['onAddGame']; onAdded: () => void }) {
         }} />
       {asking && (
         <div className="banner" role="alert" data-add-game="exists">
-          The game “{gameFromFile(asking).name}” is already in this folder. Replace its people, links and settings with those from the file? Its files, board and logs stay.
+          The game “{gameFromFile(asking).name}” is already in this folder. Replace its people, links and settings with those from the file? Its files, backups, board and logs stay.
           {' '}<button data-act="add-game-replace" onClick={() => void add(asking, true)}>Replace</button>
           {' '}<button className="quiet" onClick={() => setAsking(undefined)}>Cancel</button>
         </div>
       )}
       {error && <p role="alert" className="warn-text" data-add-game="error">{error}</p>}
-    </div>
+    </details>
   );
 }
 
@@ -532,57 +533,43 @@ function status(p: Player, session: Session | null): { text: string; live: boole
   return session?.roster.has(p.id) ? { text: session.startedAt === null ? 'at the table' : 'in the session', live: true } : { text: '', live: false };
 }
 
-// The same units as the limits (1 MB = 1,000,000 bytes), so a file of 3.1 MB is never shown against a limit of "3.0 MB".
-const kb = sizeText;
-
-/** The text of a file's extension, without the dot. */
-const extOf = (name: string) => /\.([A-Za-z0-9]{1,10})$/.exec(name)?.[1] ?? '';
-
-function GmStorage(p: { game: Game; store: Store; readOnly: boolean }) {
+function GmStorage(p: { game: Game; store: Store; readOnly: boolean; session: Session | null }) {
   const { game } = p;
   const path = `games/${game.id}/files/${GM_FILES}/`;
   const [note, setNote] = useState<string>();
-  const addFiles = async (list: File[]) => {
-    let taken: string[];
-    try {
-      taken = (await p.store.listFiles(game.id, GM_FILES)).map(f => f.name);
-    } catch {
-      setNote('Could not read your files. Check folder access before adding files.');
-      return;
-    }
-    const said: string[] = [];
-    let added = 0;
-    for (const file of list) {
-      const clean = cleanName(file.name);
-      const kind = allowed(clean, true) ? kindOf(clean) : null;
-      if (!kind) { said.push(`“${file.name}” is not a kind of file the app keeps`); continue; }
-      if (file.size > limitFor(kind, true)) { said.push(`“${file.name}” is too big (${kb(file.size)}, at most ${kb(limitFor(kind, true))})`); continue; }
-      if (taken.length >= MAX_FILES) { said.push(`the folder is full (${MAX_FILES} files)`); break; }
-      const ext = extOf(clean);
-      const name = freeName(clean.slice(0, clean.length - ext.length - 1), ext, taken);
-      try {
-        await p.store.writeFile(game.id, GM_FILES, name, file);
-        taken.push(name);
-        added++;
-        if (name !== clean) said.push(`“${clean}” was there already, saved as “${name}”`);
-      } catch (e) {
-        said.push(`“${file.name}” could not be saved: ${(e as Error)?.message || String(e)}`);
-      }
-    }
-    setNote([added ? `Added ${added} ${added === 1 ? 'file' : 'files'}.` : '', ...said.map((x) => x + '.')].filter(Boolean).join(' '));
-
-  };
-
-  /** The system's file dialog at the GM’s folder. Files picked from elsewhere are added; files already in the folder are left as they are. */
   const openFolder = async () => {
     try {
       const picked = await p.store.showFolder(game.id, GM_FILES);
-      const here = new Map((await p.store.listFiles(game.id, GM_FILES)).map((f) => [f.name, f]));
-      const fresh = picked.filter((f) => { const same = here.get(f.name); return !(same && same.bytes === f.size && same.at === f.lastModified); });
-      if (fresh.length) await addFiles(fresh);
-
+      if (!picked.length) return;
+      // Use the table's writer when open. Browse also works before joining the table.
+      const host = new FilesHost(p.store.filesOf(game.id));
+      const files = p.session?.workspace ?? new FileWorkspace(() => ({ host, who: GM_FILES, gm: true }), () => {});
+      const here = new Map((await files.fileList()).map(f => [f.name, f]));
+      const taken = [...here.keys()];
+      const said: string[] = [];
+      let added = 0;
+      for (const file of picked) {
+        const same = here.get(file.name);
+        if (same && same.bytes === file.size && same.at === file.lastModified) continue;
+        const clean = cleanName(file.name);
+        if (!allowed(clean, true)) { said.push(`“${file.name}” is not a supported file.`); continue; }
+        const limit = limitFor(kindOf(clean)!, true);
+        if (file.size > limit) { said.push(`“${file.name}” is ${sizeText(file.size)}. The limit is ${sizeText(limit)}.`); continue; }
+        const dot = clean.lastIndexOf('.');
+        const name = freeName(clean.slice(0, dot), clean.slice(dot + 1), taken);
+        try {
+          await files.fileWrite(name, file);
+          taken.push(name);
+          added++;
+          if (name !== clean) said.push(`Saved “${clean}” as “${name}”.`);
+        } catch (e) {
+          said.push(`“${file.name}” could not be saved. ${fileMessage(e, name)}`);
+        }
+      }
+      if (added && p.session) await files.refresh();
+      setNote([added ? `Added ${added} ${added === 1 ? 'file' : 'files'}.` : '', ...said].join(' ').trim());
     } catch (e) {
-      setNote(`Could not open the folder: ${(e as Error)?.message || String(e)}`);
+      setNote(`Could not open the folder. ${fileMessage(e)}`);
     }
   };
 
@@ -593,7 +580,10 @@ function GmStorage(p: { game: Game; store: Store; readOnly: boolean }) {
     </div>
     {!p.readOnly && 'showOpenFilePicker' in window && <p className="small dim">Files selected elsewhere are copied here.</p>}
     {note && <p role="status">{note}</p>}
-    <NoBackup where="in your game folder on this device" />
+    <p className="banner no-backup" role="note" data-no-backup>
+      <strong>Back up your campaign folder.</strong> Your files, board, logs and any player backups live here.
+      The app has no automatic backup for the GM. Keep a private copy of <code>games/{game.id}/</code>.
+    </p>
   </>;
 }
 
@@ -604,10 +594,12 @@ function GmStorage(p: { game: Game; store: Store; readOnly: boolean }) {
  */
 function Backups(p: { game: Game; store: Store; readOnly: boolean; onSave: SaveGame }) {
   const { game } = p;
-  const [seats, setSeats] = useState<SeatBackup[]>();
+  const [seats, setSeats] = useState<SeatBackup[] | null>();
   useEffect(() => {
     let live = true;
-    const read = () => backupOverview(p.store.backupsOf(game.id)).then(list => { if (live) setSeats(list); }, () => undefined);
+    const read = () => backupOverview(p.store.backupsOf(game.id)).then(
+      list => { if (live) setSeats(list); }, () => { if (live) setSeats(null); },
+    );
     void read();
     // Backups arrive while the table is open: the list follows without a reload.
     const timer = setInterval(read, 5000);
@@ -621,10 +613,10 @@ function Backups(p: { game: Game; store: Store; readOnly: boolean; onSave: SaveG
   return <div className="gs-backups" data-backups>
     <b>Backups of players’ files</b>
     <p className="small dim">
-      While you and a permanent player are both at the table, their files are copied to <code>games/{game.id}/backups/</code>, one folder per seat.
-      They are ordinary files: you can read them in that folder. The app shows only who backs up and how much.
+      While you and a permanent player are both at the table, files they back up go to <code>games/{game.id}/backups/</code>, one folder per seat.
+      You can read these files in that folder. The app shows only who backs up and how much.
       A deleted file is kept for 30 days, up to 100 per seat, and one earlier version of each file is kept too.
-      Both take disk space on top of the room below. Your own files are not backed up.
+      Both use extra space. Turning this off stops new uploads. Players can still restore existing backups.
     </p>
     <label><input type="checkbox" data-act="backups-take" checked={!game.backup?.off} disabled={p.readOnly}
       onChange={e => change({ off: e.target.checked ? undefined : true })} /> Take backups in this game</label>
@@ -638,6 +630,7 @@ function Backups(p: { game: Game; store: Store; readOnly: boolean; onSave: SaveG
         {BACKUP_FILES.map(n => <option key={n} value={n}>{n} files</option>)}
       </select>
     </label>
+    {seats === null && <p role="alert">Couldn’t read the backup list. Check folder access and the backup index for each seat. Retrying…</p>}
     {seats && (seats.length ? <ul className="gs-backup-seats">
       {seats.map(s => <li key={s.seat} data-backup-seat={s.seat}>
         <b>{game.players.find(pl => pl.id === s.seat)?.name ?? 'A seat that is no longer in the game'}</b>
@@ -742,13 +735,13 @@ function Players(p: { game: Game; store: Store; readOnly: boolean; session: Sess
               {asking?.id === pl.id && asking.what === 'new-link' && (
                 <Ask act="new-link" yes="Replace link" onNo={() => setAsking(null)}
                   onYes={async () => { await set(game.players.map((x) => (x.id === pl.id ? { ...x, key: randomId(12) } : x))); setAsking(null); }}>
-                  The link {pl.name} has now stops working at once. You then send {pl.name} the new one.
+                  The old link stops working. Send the new link to {pl.name}. The seat and its backups stay the same.
                 </Ask>
               )}
               {asking?.id === pl.id && asking.what === 'remove-player' && (
                 <Ask act="remove-player" yes="Remove the seat" onNo={() => setAsking(null)}
                   onYes={async () => { await set(game.players.filter((x) => x.id !== pl.id)); setAsking(null); }}>
-                  The link {pl.name} has now stops working at once, and the seat cannot be brought back: a new seat gets a new link.
+                  The link for {pl.name} stops working. Existing backups stay in your folder. A new seat with the same name cannot restore them.
                 </Ask>
               )}
             </div>
@@ -1459,7 +1452,7 @@ function WholeGame(p: { game: Game; store: Store; readOnly: boolean; live: boole
     <>
       <div className="gs-actions">
         <button data-act="rename-game" disabled={p.live} title={p.live ? 'Leave the table first' : undefined} onClick={() => { setName(p.game.name); setMode(mode === 'rename' ? null : 'rename'); }}>Rename game…</button>
-        <button data-act="move-game" aria-expanded={mode === 'move'} onClick={() => setMode(mode === 'move' ? null : 'move')}>Move to another machine…</button>
+        <button data-act="move-game" aria-expanded={mode === 'move'} onClick={() => setMode(mode === 'move' ? null : 'move')}>Move campaign to another computer…</button>
         <button className="danger-btn" data-act="reset-links" onClick={() => { setMode('reset'); setDone(false); }}>Reset all links…</button>
         <button className="danger-btn" data-act="remove-game" disabled={p.live} title={p.live ? 'Leave the table first' : undefined} onClick={p.onRemove}>Remove game…</button>
       </div>
@@ -1501,19 +1494,32 @@ function MoveGame({ game, store }: { game: Game; store: Store }) {
   };
   return (
     <div className="gs-move" data-section="move">
-      <p>The table runs on one machine at a time. If it is still open here, the other machine offers to switch and this one leaves. Links you have sent keep working on both.</p>
       <div>
-        <b>The whole game</b> <span className="dim">· people, links, files, board and log</span>
-        <p>Copy this folder from your workspace <span className="mono">{store.folderName}/</span> into <span className="mono">games/</span> of the workspace on the other machine, then reload the page there. Make <span className="mono">games/</span> if the workspace is new.</p>
-        <div className="gs-path"><code>{folder}</code><CopyButton text={folder} path /></div>
+        <b>Copy the whole campaign</b>
+        <p>Keep this folder private. It contains GM access, invitations, files, player backups, the board and logs.</p>
+        <ol>
+          <li>Leave the table and close the campaign.</li>
+          <li>In <span className="mono">{store.folderName}/</span>, copy this folder to the other computer’s workspace under <span className="mono">games/</span>. Create that folder if needed.
+            <div className="gs-path"><code>{folder}</code><CopyButton text={folder} path />
+              {'showOpenFilePicker' in window && <button className="set-step" data-act="browse-campaign"
+                onClick={() => { setFailed(''); void store.showFolder(game.id).catch(() => setFailed('Could not open the campaign folder. Check access.')); }}>
+                Browse folder…
+              </button>}
+            </div>
+          </li>
+          <li>Reload the app there and open this game. Existing links keep working.</li>
+        </ol>
+        <p className="small dim">Use one working copy. These folders won’t sync. Pending sends stay in this browser.</p>
       </div>
-      <div>
-        <b>Only the GM’s access</b> <span className="dim">· people and links, without files, board and log</span>
-        <p>Save the game file. On the other machine open the game list, choose <b>+ New game</b>, then <b>Add its game.json…</b> and pick the file.</p>
+      <details>
+        <summary>Advanced · Transfer GM access only</summary>
+        <p>Anyone with <code>game.json</code> can host as GM. It carries links, people and settings.
+          Files, player backups, the board and logs stay behind.</p>
+        <p>On the other computer choose <b>+ New game</b> → <b>Advanced · Transfer GM access only</b> → <b>Import game.json…</b> and select the saved file.
+          Switching an active session uses that computer’s campaign folder.</p>
         <div className="gs-actions"><button data-act="save-game-file" onClick={() => void save()}>Save game.json</button></div>
-        <p className="small dim">Whoever has this file can run this game as the GM, so keep it private. If you change people or links there, bring the file back the same way.</p>
-        {failed && <p role="alert" className="warn-text">{failed}</p>}
-      </div>
+      </details>
+      {failed && <p role="alert" className="warn-text">{failed}</p>}
     </div>
   );
 }

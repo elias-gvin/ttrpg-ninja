@@ -21,8 +21,8 @@ export const MAX_PDF_BYTES = 20_000_000;
 /** Keep the existing limit across legacy imports and independent transfers. */
 export const MAX_SENT_BYTES = MAX_IMAGE_BYTES;
 export const MAX_MUSIC_BYTES = 500_000_000;
-/** Files one person may keep, so a page cannot fill the GM's disk. */
-export const MAX_FILES = 100;
+/** A fresh local collection must fit the largest per-seat backup. */
+export const MAX_FILES = 500;
 /** The most entries one list carries; the rest are counted ("and N more"), so the answer stays a size every page takes. */
 export const MAX_LISTED = 1000;
 /** The longest file name, extension included. */
@@ -227,7 +227,7 @@ export type FileReq =
   | { op: 'list' }
   | { op: 'read'; name: string }
   /** `base`: when the file was last read or saved by the writer (FileEntry.at); absent for a new file. */
-  | { op: 'write'; name: string; base?: number; force?: boolean }
+  | { op: 'write'; name: string; base?: number; force?: boolean; snapshot?: boolean }
   | { op: 'rename'; name: string; to: string }
   | { op: 'delete'; name: string };
 
@@ -314,7 +314,7 @@ export class FilesHost {
               if (!req.force && previous.entry.at !== req.base) return fail('changed', previous.entry);
               try {
                 const versions = await this.versions(person, req.name);
-                await versions.keep(previous.blob, !!req.force);
+                await versions.keep(previous.blob, !!req.force || !!req.snapshot);
               } catch {
                 // A failed snapshot is visible but should not prevent a normal save.
                 historyWarning = true;

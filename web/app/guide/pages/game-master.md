@@ -9,7 +9,7 @@ Choose a workspace folder to store games, invitations, GM files, boards and logs
 - **Spectator** uses the spectator link, waits for the session and sees the published table. Spectators can comment to their own audience and optionally include the GM.
 - **OBS** uses a separate recording link. It waits for the session and receives only its selected output.
 
-In **People**, **Disconnect from table** lets the same player rejoin. Replace a personal link to invalidate the old link and keep the seat. Removing the seat retires it. Both ask first, because the person is cut off at once. Reset links in the relevant settings section if a shared link leaks. Revocation applies when the new access settings reach the table. [Privacy & Security](privacy.md)
+In **People**, **Disconnect from table** lets the same player rejoin. Replace a personal link to invalidate the old link and keep the seat. Removing the seat leaves its backups in your campaign folder. A new seat with the same name cannot restore them. Both ask first, because the person is cut off at once. Reset links in the relevant settings section if a shared link leaks. Revocation applies when the new access settings reach the table. [Privacy & Security](privacy.md)
 
 Every link also lets its page check that it talks to your page and to nobody who took your place while you were away. You do nothing for this. A guest, spectator or OBS link copied before this check existed still works without it. Copy it once more to protect it.
 
@@ -21,6 +21,10 @@ Every link also lets its page check that it talks to your page and to nobody who
 
 If the GM's page goes quiet for some seconds, its tile says **reconnecting…**. The screen, the music and the people stay as they are, and chat and dice wait until the page is heard again. If the GM reloads, regular players can continue while connected. The GM can return to the same timer. Restart browser capture when prompted. If everyone who can keep the session alive disconnects, there is a two-minute return window. If regular players remain without the GM, the session warns at 25 minutes and ends at 30 minutes. Spectators and OBS do not extend either window.
 
+## Send character sheets before play
+
+Choose **Join table → Files → Add files…**. Select **Send a copy** for a sheet and choose its player, even if they are offline. Return to this table using this browser so they can accept when they join. [How pending sends work](files.md#send-a-copy-or-import-from-the-gm)
+
 ## Prepare a map during play
 
 Choose **Show → Prepare board privately**, or check **Board controls → Hide board from players** on a live map. While **Board hidden** is visible, the table sees a waiting message. Choose **Show to players** to reveal the [whole scene](board.md).
@@ -29,22 +33,19 @@ Choose **Show → Prepare board privately**, or check **Board controls → Hide 
 
 Change your own layout, scale and appearance in **Settings** at the table. The GM can enforce a game theme in **Game settings → Appearance**, including colors and big avatars. An enforced theme applies to the game while your personal preference remains saved. Camera, mic, speakers and personal music volume belong to the browser on that device. A name and avatar belong to the game.
 
-To move a workspace, choose **Leave table** to disconnect the GM, then choose **Workspace → Change folder…**. Choose **Copy existing files** to keep games and their contents in a new empty folder. Choose **Switch without copying** to open another workspace as it stands. Back up the folder before moving important games.
+To move a workspace, choose **Leave table** to disconnect the GM, then choose **Workspace → Change folder…**. Choose **Copy files and switch** to keep games and their contents in a new empty folder. Choose **Use destination as it is** to open another workspace as it stands. Back up the folder before moving important games.
 
 ## Move a game to another machine
 
-**Game settings → Game → Move to another machine…** shows both ways and the exact folder name. The app copies no files between machines by itself. The other machine needs a Chromium-based browser with a workspace folder.
+You are responsible for keeping a private backup of the campaign folder. **Game settings → Game → Move campaign to another computer…** shows the exact folder. Use a Chromium-based browser with a workspace on the other computer.
 
-- **The whole game.** Copy the folder `games/<game id>/` from your workspace into `games/` of the workspace on the other machine, then reload the page there. This brings people, links, files, the board and logs.
-- **Only the GM's access.** Choose **Save game.json**. On the other machine open the game list, choose **+ New game**, then **Add its game.json…** and pick the file. This brings people and links. Files, the board and logs stay behind. If that game is already there, the app asks before it replaces its people, links and settings. Its files, board and logs stay.
+1. Leave the table and close the campaign.
+2. Copy the whole `games/<game id>/` folder into the other workspace’s `games/` folder. This preserves invitations, settings, files, player backups, board and logs. Keep pending sends in mind. They stay in the original browser.
+3. Reload the app there and open the existing game. The two folders change independently. Pick one to keep using.
 
-The links you have sent keep working on both machines, because the keys behind them are in `game.json`. Do not create the game again on the other machine. A new game has new keys, and every link you sent stops working.
+**Advanced · Transfer GM access only** lets you save `game.json`. Anyone with this file can host as GM. On the other machine choose **+ New game → Advanced · Transfer GM access only → Import game.json…**. Importing supplies people, links and settings. It asks before replacing an existing game's settings and leaves local files, backups, board and logs in place. If you change invitations, take the updated file back before using the original computer again.
 
-The table runs on one machine at a time. If it is still open on the first machine, the second says **The table is already open on another device**. Choose **Switch to this device**: the first machine leaves the table and the running session goes on with you. The players stay in it. Your chat so far, the board and the files come from the game folder on the machine you switched to, so a folder that was not copied starts empty. Show the board, share the screen and start music again after the switch. The session log continues in that folder.
-
-The switch needs an answer from the first machine. If it is off or has no connection, the table opens on the second machine without the running session, and that session ends for the players. Start a new one. If the first machine is on but its page does not answer, the same message comes back: leave the table there first.
-
-If you add, remove or re-invite people on one machine, take `game.json` back to the other the same way. Whoever has that file can run the game as the GM, so keep it private.
+If the table is already running elsewhere, **Continue hosting here** asks that device to hand over the session. Players stay in the session. Chat history, files, backups and board come from the destination folder. Logs continue there. Show the board, share your screen and start music again. If the switch fails, check the old device and retry. Opening without a handover can end the running session for players.
 
 If **Game settings** says **This game has a new key**, the file `game.json` had lost its key and the app made a new one. Links you sent before may not accept your page as the GM. Copy every link again and send it out, also to OBS, then choose **I have sent new links**.
 

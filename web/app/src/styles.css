@@ -104,6 +104,8 @@ input, select {
 .center { min-height: 100%; display: flex; align-items: center; justify-content: center; padding: 20px; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 32px; display: flex; flex-direction: column; gap: 24px; }
 .card.narrow { width: min(460px, 100%); gap: 16px; align-items: flex-start; }
+.card.narrow label:has(textarea[readonly]) { width: 100%; overflow-wrap: anywhere; }
+.card.narrow textarea[readonly] { display: block; width: 100%; min-height: 5em; resize: vertical; font: inherit; }
 .card.join { width: min(820px, 100%); }
 .join-cols { display: flex; gap: 28px; flex-wrap: wrap; }
 .join-preview { width: 340px; max-width: 100%; display: flex; flex-direction: column; gap: 10px; }
@@ -629,9 +631,14 @@ div.file-options { display: flex; flex-direction: column; gap: 8px; }
 .file-options[data-storage] { width: min(430px, 100%); margin: auto; padding: 18px; overflow-y: auto; flex: 0 1 auto; gap: 12px; }
 .file-options[data-storage] b { font-size: 18px; }
 .file-options[data-storage] button { white-space: normal; }
-.file-location { display: flex; flex-wrap: wrap; gap: 3px; }
-.file-location .file-options { width: 100%; max-height: 180px; overflow-y: auto; }
-.file-location button, .files-list details button { padding: 3px 6px; font-size: 12px; white-space: normal; }
+.file-options [data-backup-told] small { display: block; }
+.files-list details button { padding: 3px 6px; font-size: 12px; white-space: normal; }
+.files-own > button:first-child { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; padding: 0; text-align: left; }
+.files-own > button:first-child:disabled { opacity: 1; }
+.files-own > button:disabled strong { display: none; }
+.files-own > button span { color: var(--text); min-width: 0; }
+.files-own > button strong { margin-left: auto; font-size: 12px; }
+.files-own > button:first-child:hover strong { text-decoration: underline; }
 .files-own { overflow-wrap: anywhere; overflow-y: auto; max-height: 40%; flex: none; }
 .files-list .file-options { border: 1px solid var(--line); background: var(--raised); border-radius: 6px; }
 .files-list .file-options[role=status] { color: var(--good); }
@@ -948,8 +955,8 @@ button.quiet.gs-files-btn[aria-expanded=true] { color: var(--accent); }
 .gs-actions button { border-radius: 8px; padding: 8px 16px; }
 .gs-ask { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: var(--raised); border-radius: 8px; padding: 10px 14px; }
 .gs-ask input.grow { flex: 1; min-width: 200px; }
-.gs-add-file { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
-.gs-add-file > .banner, .gs-add-file > p { flex-basis: 100%; margin: 0; }
+.gs-add-file { margin-top: 10px; }
+.gs-add-file > .small { display: block; margin: 8px 0; }
 /* Backup to the GM (F17): the GM's overview, and the player's choices in Files & Storage. */
 .gs-backups { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
 .gs-backups p { margin: 0; }
@@ -963,10 +970,11 @@ button.quiet.gs-files-btn[aria-expanded=true] { color: var(--accent); }
 .backup-options details > button { display: block; }
 .backup-options button { white-space: normal; text-align: left; }
 .backup-choice { display: flex; flex-direction: column; gap: 4px; padding: 8px; border: 1px solid var(--line); border-radius: 6px; }
-.backup-choice > div { display: flex; flex-wrap: wrap; gap: 6px; }
 .gs-move { display: grid; gap: 14px; background: var(--raised); border-radius: 8px; padding: 12px 14px; }
 .gs-move p { margin: 4px 0 6px; }
-.gs-move > p { margin: 0; }
+.gs-move ol { margin: 8px 0; padding-left: 1.4em; }
+.gs-move li + li { margin-top: 6px; }
+.gs-move summary, .gs-add-file summary { cursor: pointer; }
 .gs-card .set input.gm-name { font-weight: 600; }
 .warn-text { color: var(--bad); }
 
@@ -1072,7 +1080,7 @@ button.quiet.gs-files-btn[aria-expanded=true] { color: var(--accent); }
 .save-sign.error .save-bar, .save-sign.conflict .save-bar { background: rgba(255, 255, 255, .25); }
 .save-sign.error .save-bar i, .save-sign.conflict .save-bar i { width: 100%; background: #fff; opacity: .85; }
 .files-alarm { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 6px 10px; padding: 9px 12px; border-radius: 8px; background: color-mix(in srgb, var(--bad) 78%, #000); color: #fff; font-size: 13px; line-height: 1.4; }
-.files-alarm-words { flex: 1 1 240px; }
+.files-alarm-words { flex: 1 1 240px; overflow-wrap: anywhere; max-height: 20vh; overflow-y: auto; }
 .files-alarm-acts { display: flex; gap: 8px; }
 .files-alarm button { padding: 4px 12px; border-radius: 6px; background: transparent; border: 1px solid rgba(255, 255, 255, .75); color: #fff; font-size: 13px; }
 .files-alarm button.files-alarm-main { background: #fff; border-color: #fff; color: color-mix(in srgb, var(--bad) 70%, #000); font-weight: 600; }

@@ -4,6 +4,7 @@ import { sizeText } from '../state/chat';
 import { FileProblem, type Session } from '../state/session';
 import type { PersonalFiles } from '../state/personalFiles';
 import type { StorageChange } from '../state/storageCopy';
+import type { Backup } from '../state/backup';
 import { StorageDialog } from './StorageDialog';
 
 function message(e: unknown) {
@@ -11,19 +12,21 @@ function message(e: unknown) {
   return e instanceof Error ? e.message : 'Something went wrong. Please try again.';
 }
 
-/**
- * Files that no backup holds exist in one place only: the GM's own files, and a player's
- * until the first complete backup. The app says so where the person manages them.
- */
-/** `needsLink`: a player whose personal link is from before the GM check. A new link turns the backup on. */
-export function NoBackup({ where = 'on this device', canExport, needsLink }: { where?: string; canExport?: boolean; needsLink?: boolean }) {
-  return <p className="banner no-backup" role="note" data-no-backup>
-    <strong>Your files are not backed up anywhere.</strong> They exist only {where}. Keep your own copy of anything important{canExport ? ': Export all files saves everything as one file.' : '.'}
-    {needsLink && <span data-backup-needs-link> To back up your files to the GM, ask the GM for a new personal link.</span>}
+function BackupChoice({ session }: { session: Session }) {
+  const { backup, personal } = session;
+  if (!backup) return <p className="banner no-backup" role="note" data-no-backup>
+    No automatic GM backup. Your files stay {personal?.host && personal.inBrowser ? 'in this browser on this device' : 'on this device'}.
+    {session.backupNeedsLink && <span data-backup-needs-link> To back up your files, ask the GM for a new personal link.</span>}
   </p>;
+  return <div data-backup-told>
+    <label><input type="checkbox" data-act="backup-on" checked={backup.flags.on} onChange={e => backup.set(e.target.checked)} /> Back up my files to the GM</label>
+    <small>The GM can read backed-up files. When enabled, backup runs while you’re both at the table.</small>
+    {!backup.flags.on && <small data-no-backup>Backup off on this device. Earlier GM copies may remain.</small>}
+    {backup.error && <div role="alert" className="bad-text">{backup.error}</div>}
+  </div>;
 }
 
-export function LocationChoice({ storage, backedUp, done }: { storage: PersonalFiles; backedUp?: boolean; done: (changed: boolean) => void }) {
+export function LocationChoice({ storage, session, done }: { storage: PersonalFiles; session: Session; done: (changed: boolean) => void }) {
   const [change, setChange] = useState<StorageChange<void>>();
   const choose = async (mode: Parameters<PersonalFiles['choose']>[0]) => {
     const before = storage.host;
@@ -33,20 +36,21 @@ export function LocationChoice({ storage, backedUp, done }: { storage: PersonalF
   };
   return (
     <div className="file-options" data-storage>
-      <b>{storage.host ? 'Change storage' : 'Where should your files live?'}</b>
+      <b>{storage.host ? 'Change file location' : 'Where should your files live?'}</b>
       {storage.host && <span>Choose a location, then decide whether to copy your files.</span>}
-      {backedUp
-        ? <span data-backup-told>Your files are also copied to the GM’s game folder while you are both at the table. The GM can read them. You can switch this off in File settings.</span>
-        : !storage.host && <NoBackup />}
-      {storage.needsPermission && <button className="primary" disabled={storage.busy} onClick={() => void choose('reconnect')}>Reconnect {storage.location}</button>}
+      {storage.host
+        ? session.backup?.flags.on && <small>The GM can read files backed up from the new location. To turn backup off, cancel and use File settings.</small>
+        : <BackupChoice session={session} />}
+      {storage.needsPermission && <button className="primary" disabled={storage.busy} onClick={() => void choose('reconnect')}>Reconnect folder · {storage.location}</button>}
       <button className={storage.canPick && !storage.needsPermission ? 'primary' : ''} data-act="files-folder"
         disabled={!storage.canPick || storage.busy} onClick={() => void choose('folder')}>Choose folder…</button>
       <span className="small dim">{storage.canPick
-        ? 'We create a separate folder for this seat inside the folder you choose.'
+        ? 'Recommended. Your files go in a separate folder for this seat.'
         : 'Folder selection is unavailable here. To choose a folder, open your personal link in desktop Chrome, Chromium or Edge.'}</span>
       <button className={storage.canPick ? '' : 'primary'} data-act="files-browser" disabled={storage.busy || storage.inBrowser}
-        onClick={() => void choose('browser')}>{storage.inBrowser ? 'Using browser storage' : 'Use browser storage'}</button>
+        onClick={() => void choose('browser')}>{storage.inBrowser ? 'Using browser storage' : 'Use this browser'}</button>
       <span className="small dim">Clearing site data can erase browser files and pending copies. Download important files for safekeeping.</span>
+      {!storage.host && session.backup && <span className="small">On a new device? Choose a location first, then use Recover files to check for GM backups.</span>}
       {storage.error && <div className="bad-text" role="alert">{storage.error}</div>}
       {storage.host && <button className="quiet" disabled={storage.busy} onClick={() => done(false)}>Cancel</button>}
       {change && <StorageDialog change={change} current={storage.location} cancel={() => setChange(undefined)} done={() => done(true)} />}
@@ -54,44 +58,41 @@ export function LocationChoice({ storage, backedUp, done }: { storage: PersonalF
   );
 }
 
-export function ImportFiles({ session, refresh }: { session: Session; refresh: () => Promise<void> }) {
-  const [files, list] = useState<FileEntry[]>();
-  const [busy, setBusy] = useState(false);
+export function ImportFiles({ session }: { session: Session }) {
+  const { workspace } = session;
+  const [files, list] = useState<FileEntry[]>([]);
+  const [loading, setLoading] = useState(false);
   const [status, tell] = useState('');
-  async function importFile(name?: string) {
-    setBusy(true);
+  const available = session.canAskGm && session.filesReachable;
+  const busy = loading || workspace.importing;
+  async function load(name?: string) {
+    setLoading(true);
     tell('');
     try {
-      if (!name) list(await session.legacyList());
-      else {
-        const saved = await session.importLegacy(name);
-        await refresh();
-        tell(`Saved a copy as “${saved.name}”.`);
-        list(old => old?.filter(f => f.name !== name));
+      if (!name) {
+        const entries = await session.legacyList();
+        list(entries);
+        if (!entries.length) tell('No older files to import.');
+      } else {
+        await session.importLegacy(name);
+        list(old => old.filter(f => f.name !== name));
       }
     } catch (e) {
       tell(message(e));
     } finally {
-      setBusy(false);
+      setLoading(false);
     }
   }
-  return (
-    <>
-      <button className="quiet" data-act="files-legacy" disabled={busy || (!files && !session.canAskGm)}
-        title={session.canAskGm ? 'Older files saved with the GM' : 'Available when the GM is connected'}
-        onClick={() => {
-          if (!files) return void importFile();
-          list(undefined);
-          tell('');
-        }}>{files ? 'Close import' : 'Import from GM'}</button>
-      {files && <div className="file-options">
-        <span>{files.length ? 'Choose a file. Its original stays with the GM.' : 'No more files to import.'}</span>
-        {files.map(f => <button key={f.name} disabled={busy} className="quiet" data-import-file={f.name} onClick={() => void importFile(f.name)}>{f.name}</button>)}
-      </div>}
-      {busy && <span role="status">Loading…</span>}
-      {status && <span role="status">{status}</span>}
-    </>
-  );
+  return <details data-files-advanced>
+    <summary>Advanced</summary>
+    <button data-act="files-legacy" disabled={!available || busy} onClick={() => void load()}>Import older files from GM</button>
+    {!available && <small>Available when the GM is connected.</small>}
+    {available && files.length > 0 && <div className="file-options">
+      <p>Choose a file. Its original stays with the GM.</p>
+      {files.map(f => <button key={f.name} disabled={busy} className="quiet" data-import-file={f.name} onClick={() => void load(f.name)}>{f.name}</button>)}
+    </div>}
+    <div role="status" data-import-status>{busy ? 'Loading…' : status || workspace.importStatus}</div>
+  </details>;
 }
 
 export function SendCopy({ session, name, close }: { session: Session; name: string; close: () => void }) {
@@ -114,7 +115,7 @@ export function SendCopy({ session, name, close }: { session: Session; name: str
   return (
     <div className="file-options files-confirm" ref={panel}>
       <b>Send a copy of {name}</b>
-      <span className="small">Copies are independent. Delivery waits until you’re both here with Files set up, and they accept.</span>
+      <span className="small">Each person gets an independent copy of this version. They can accept it when you’re both at the table. Their backup may give the GM a readable copy.</span>
       {people.map(p => (
         <label key={p.id} data-copy-recipient>
           <input type="checkbox" checked={to.includes(p.id)} disabled={busy}
@@ -141,11 +142,13 @@ export function Outbox({ session }: { session: Session }) {
       {(error || copies.error) && <div className="files-alarm" role="alert">{error || copies.error}</div>}
       {copies.offers.map(c => <div key={c.id} className="file-options copy-offer" data-copy-offer={c.name}>
         <span><b>{people.find(p => p.id === c.from)?.name ?? 'Someone at the table'}</b> sent you {c.name} · {sizeText(c.bytes)}</span>
+        <small>You’ll get your own copy. Existing files stay as they are.
+          {session.backup?.flags.on && ' Your GM backup is on. The GM can read backed-up copies.'}</small>
         <div>
           <button className="primary" data-act="copy-accept" disabled={c.away}
             title={c.away ? 'The sender left the table. The file is offered again when they are back.' : undefined}
-            onClick={() => copies.accept(c.from, c.id)}>Accept</button>{' '}
-          <button className="quiet" data-act="copy-reject" onClick={() => copies.reject(c.from, c.id)}>Reject</button>
+            onClick={() => copies.accept(c.from, c.id)}>Accept copy</button>{' '}
+          <button className="quiet" data-act="copy-reject" onClick={() => copies.reject(c.from, c.id)}>Decline</button>
         </div>
       </div>)}
       {copies.declined.map(c => <div key={c.id} className="file-options" role="status" data-copy-declined={c.name}>
@@ -154,12 +157,12 @@ export function Outbox({ session }: { session: Session }) {
       </div>)}
       {!!copies.pending.length && (
         <details className="file-options" data-copy-outbox>
-          <summary>Outbox · {copies.pending.length} pending</summary>
-          <p>These copies wait in this browser. Come back here to finish delivery.</p>
+          <summary>Pending sends ({copies.pending.length})</summary>
+          <p>Return to this table using this browser. Each copy waits until the recipient is here and accepts it.</p>
           {copies.pending.map(c => {
             const recipient = people.find(p => p.id === c.to);
             const waiting = copies.waiting.get(c.id);
-            const status = !recipient?.online ? 'offline' : waiting === 'setup' ? 'waiting for them to set up Files'
+            const status = !recipient?.online ? 'waiting for them to join' : waiting === 'setup' ? 'waiting for them to set up Files'
               : waiting === 'answer' ? 'waiting for them to accept'
               : waiting === 'save' ? 'save failed on their device, retrying' : 'awaiting receipt';
             return (
@@ -177,85 +180,84 @@ export function Outbox({ session }: { session: Session }) {
 
 const when = (at: number) => new Date(at).toLocaleString();
 
-/** A new device, or a file that differs: said where the files are, not only in the settings. */
+function RestoreMissing({ backup }: { backup: Backup }) {
+  const n = backup.missing.length;
+  if (n > backup.restoreSlots) return <span>
+    {n} missing files. Room for {backup.restoreSlots} more on this device. {backup.restoreSlots ? 'Choose individual files.' : 'Free up space to restore files.'}
+  </span>;
+  return <button className="primary" data-act="backup-restore-all" disabled={backup.busy} onClick={() => backup.restoreAll()}>
+    Restore {n} missing {n === 1 ? 'file' : 'files'}
+  </button>;
+}
+
+/** Actions worth showing next to the file list as soon as the GM answers. */
 export function BackupNotice({ session, onSettings }: { session: Session; onSettings: () => void }) {
   const backup = session.backup;
-  if (!backup?.flags.on || (!backup.missing.length && !backup.conflicts.length)) return null;
+  if (!backup) return null;
   const { missing, conflicts } = backup;
   return <>
     {missing.length > 0 && <div className="file-options" data-backup-notice="missing">
-      <span>{missing.length === 1 ? 'One file is' : `${missing.length} files are`} in your backup with the GM and not on this device.</span>
+      <span>The GM has files missing from this device.</span>
       <div>
-        <button className="primary" data-act="backup-restore-all" disabled={backup.busy} onClick={() => backup.restoreAll()}>Restore all my files</button>{' '}
-        <button className="quiet" onClick={onSettings}>Show them</button>
+        <RestoreMissing backup={backup} />{' '}
+        <button className="quiet" onClick={onSettings}>Review files</button>
       </div>
     </div>}
     {conflicts.length > 0 && <div className="file-options" data-backup-notice="conflict">
       <span>{conflicts.length === 1 ? `${conflicts[0].name} differs` : `${conflicts.length} files differ`} here and in your backup with the GM.</span>
-      <div><button className="primary" data-act="backup-choose" onClick={onSettings}>Choose which to keep</button></div>
+      <div><button className="primary" data-act="backup-choose" onClick={onSettings}>Review differences</button></div>
     </div>}
   </>;
 }
 
-/** A permanent player's backup to the GM (F17): the choice, what it did, and what can be fetched back. */
 export function BackupOptions({ session }: { session: Session }) {
   const backup = session.backup;
-  const [, update] = useState(0);
-  useLayoutEffect(() => session.subscribe(() => update(n => n + 1)), [session]);
-  const mine = session.personal;
-  const unprotected = mine?.host && !backup?.covers
-    && <NoBackup canExport needsLink={session.backupNeedsLink}
-      where={mine.inBrowser ? 'in this browser on this device' : `in the folder ${mine.location} on this device`} />;
-  if (!backup) return unprotected || null;
-  const { conflicts, missing, gone, older, skipped, limit } = backup;
+  if (!backup) return <BackupChoice session={session} />;
+  const { conflicts, missing, gone, older, skipped, limit, busy } = backup;
   const on = backup.flags.on;
-  const state = !on ? 'off' : backup.off ? 'the GM takes none' : conflicts.length ? 'needs your answer'
-    : backup.paused ? 'waits in Low bandwidth mode' : 'on';
-  return <>
-    {unprotected}
-    <details className="file-options backup-options" data-backup open={on && (conflicts.length > 0 || missing.length > 0) ? true : undefined}>
-      <summary>Backup to the GM · {state}</summary>
-      <p>Your files are copied to the GM’s game folder while you are both at the table. They are ordinary files there: the GM can read them.</p>
-      <label><input type="checkbox" data-act="backup-on" checked={on} onChange={e => backup.set(e.target.checked)} /> Back up my files to the GM</label>
-      {!on && <small>The backup already with the GM stays as it is.</small>}
-      {on && <>
-        <div role="status" data-backup-status>{backup.status}</div>
-        {backup.flags.last !== undefined && <div data-backup-last>Last complete backup · {when(backup.flags.last)}</div>}
-        <div>{sizeText(backup.bytes)} on this device{limit ? ` · the GM keeps up to ${sizeText(limit.bytes)} and ${limit.files} files` : ''}</div>
-        {skipped.length > 0 && <div data-backup-skipped>Not backed up, too large or not a note, picture or PDF: {skipped.join(', ')}</div>}
-        {conflicts.map(c => <div key={c.name} className="backup-choice" data-backup-conflict={c.name}>
-          <span><b>{c.name}</b> differs here and in the backup.</span>
-          <small>Here · {when(c.mine.at)}{c.mine.at > c.theirs.at ? ' · newer' : ''}</small>
-          <small>In the backup · {when(c.theirs.at)}{c.theirs.at > c.mine.at ? ' · newer' : ''}</small>
-          <div>
-            <button data-act="backup-keep-mine" disabled={backup.busy} title="The backup gets the file as it is here" onClick={() => void backup.keep(c.name, 'mine')}>Keep mine</button>{' '}
-            <button data-act="backup-keep-theirs" disabled={backup.busy} title="The file here is replaced by the one in the backup" onClick={() => void backup.keep(c.name, 'theirs')}>Keep the other</button>{' '}
-            <button data-act="backup-keep-both" disabled={backup.busy} title="The backup’s file is saved here under another name" onClick={() => void backup.keep(c.name, 'both')}>Keep both</button>
-          </div>
-        </div>)}
-        {missing.length > 0 && <div className="backup-choice" data-backup-missing>
-          <span>In the backup and not on this device:</span>
-          {missing.map(f => <button key={f.name} data-backup-restore={f.name} disabled={backup.busy} onClick={() => backup.restore(f)}>
-            Restore · {f.name} · {sizeText(f.bytes)} · {when(f.at)}
-          </button>)}
-          <button className="primary" data-act="backup-restore-all" disabled={backup.busy} onClick={() => backup.restoreAll()}>Restore all my files</button>
-        </div>}
-        {gone.length > 0 && <details data-backup-gone>
-          <summary>Deleted files · kept for 30 days</summary>
-          {gone.map(f => <button key={f.name + f.since} data-backup-restore-gone={f.name} disabled={backup.busy} onClick={() => backup.restore(f)}>
-            Restore · {f.name} · deleted {when(f.since ?? 0)}
-          </button>)}
-        </details>}
-        {older.length > 0 && <details data-backup-older>
-          <summary>Earlier versions</summary>
-          <small>The backup keeps one version from before the last change of each file. It comes back as a separate file.</small>
-          {older.map(f => <button key={f.name} data-backup-restore-old={f.name} disabled={backup.busy} title={`${f.name} as of ${when(f.at)}`} onClick={() => backup.restore(f)}>
-            {f.name} · Restore the version from before the last change
-          </button>)}
-        </details>}
-        <button data-act="backup-now" onClick={() => backup.now()}>{backup.paused ? 'Back up now' : 'Check now'}</button>
-      </>}
-      {backup.error && <div role="alert" className="bad-text">{backup.error}</div>}
-    </details>
-  </>;
+  const checkOnly = !backup.canUpload;
+  return <details className="file-options backup-options" data-backup open>
+    <summary>Recover files · {backup.summary}</summary>
+    <BackupChoice session={session} />
+    {on && !backup.flags.last && <small data-no-backup>No complete backup confirmed yet.</small>}
+    <div role="status" data-backup-status>{backup.status}</div>
+    {backup.flags.last !== undefined && <small data-backup-last>Last complete backup · {when(backup.flags.last)}</small>}
+    {limit && <small>{sizeText(backup.bytes)} here · GM limit {sizeText(limit.bytes)} and {limit.files} files</small>}
+    {on && skipped.length > 0 && <div data-backup-skipped>Not backed up · {skipped.join(', ')}</div>}
+    <button data-act="backup-now" disabled={busy} onClick={() => checkOnly ? backup.check() : backup.backUpNow()}>
+      {checkOnly ? 'Check for GM backups' : 'Back up now'}
+    </button>
+    {conflicts.map(c => <div key={c.name} className="backup-choice" data-backup-conflict={c.name}>
+      <b>{c.name} has two different versions</b>
+      <small>This device · {when(c.mine.at)} · {sizeText(c.mine.bytes)}</small>
+      <small>GM backup · {when(c.theirs.at)} · {sizeText(c.theirs.bytes)}</small>
+      <button className="primary" data-act="backup-keep-both" disabled={busy || !backup.restoreSlots} onClick={() => void backup.keep(c.name, 'both')}>
+        {backup.canUpload ? 'Keep both · save a separate copy' : 'Save GM copy separately'}
+      </button>
+      {!backup.restoreSlots && <small>Free up space to keep both.</small>}
+      {backup.canUpload && <button data-act="backup-keep-mine" disabled={busy} onClick={() => void backup.keep(c.name, 'mine')}>Use this device’s version · replace GM backup</button>}
+      <button data-act="backup-keep-theirs" disabled={busy} onClick={() => void backup.keep(c.name, 'theirs')}>Use GM backup · replace local file</button>
+    </div>)}
+    {missing.length > 0 && <div className="backup-choice" data-backup-missing>
+      <b>Missing on this device</b>
+      <RestoreMissing backup={backup} />
+      {missing.map(f => <button key={f.name} data-backup-restore={f.name} disabled={busy || !backup.restoreSlots} onClick={() => backup.restore(f)}>
+        Restore {f.name} · {sizeText(f.bytes)} · {when(f.at)}
+      </button>)}
+    </div>}
+    {!backup.restoreSlots && (gone.length > 0 || older.length > 0) && <small>Free up space to restore deleted files or previous versions.</small>}
+    {gone.length > 0 && <details data-backup-gone>
+      <summary>Deleted files · last 100 for up to 30 days</summary>
+      {gone.map(f => <button key={f.name + f.since} data-backup-restore-gone={f.name} disabled={busy || !backup.restoreSlots} onClick={() => backup.restore(f)}>
+        Restore {f.name} · deleted {when(f.since ?? 0)}
+      </button>)}
+    </details>}
+    {older.length > 0 && <details data-backup-older>
+      <summary>Previous versions</summary>
+      <small>Restore a previous GM backup as a separate file.</small>
+      {older.map(f => <button key={f.name} data-backup-restore-old={f.name} disabled={busy || !backup.restoreSlots} onClick={() => backup.restore(f)}>
+        Restore {f.name} · {when(f.at)}
+      </button>)}
+    </details>}
+  </details>;
 }

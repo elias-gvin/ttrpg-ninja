@@ -265,50 +265,62 @@ try {
   assert.equal(await page.evaluate(() => ann.backup.error), '');
   // An ordinary file in the game folder, and not one of the GM's own files.
   assert.equal(await backed('', 'Sheet.md'), 'sent');
-  assert.deepEqual(await page.evaluate(() => gmPage.fileList()), []);
-  assert.match(await page.$eval('[data-backup-line]', el => el.textContent), /All your files are backed up/);
+  assert.deepEqual(await page.evaluate(() => gmPage.workspace.fileList()), []);
+  assert.match(await page.$eval('[data-backup-line]', el => el.textContent), /Backed up to GM/);
   // A change keeps the version from before it. A deleted file is set aside and can be fetched back.
   const step = async (work, done, what) => {
     await page.evaluate(work);
     for (let i = 0; i < 100 && !await done(); i++) {
-      await page.evaluate(() => { ann.backup.now(); });
+      await page.evaluate(() => { ann.backup.backUpNow(); });
       await new Promise(resolve => setTimeout(resolve, 100));
     }
     assert.ok(await done(), what);
   };
-  await step(() => ann.fileWrite('Backed.md', new Blob(['v1'])), async () => await backed('', 'Backed.md') === 'v1', 'a new file goes up');
-  await step(async () => { const { entry } = await ann.fileRead('Backed.md'); await ann.fileWrite('Backed.md', new Blob(['v2']), entry.at); },
+  await step(() => ann.workspace.fileWrite('Backed.md', new Blob(['v1'])), async () => await backed('', 'Backed.md') === 'v1', 'a new file goes up');
+  await step(async () => { const { entry } = await ann.workspace.fileRead('Backed.md'); await ann.workspace.fileWrite('Backed.md', new Blob(['v2']), entry.at); },
     async () => await backed('', 'Backed.md') === 'v2' && await backed('previous-versions', 'Backed.md') === 'v1', 'the earlier version is kept');
-  await step(() => ann.fileDelete('Backed.md'),
+  await step(() => ann.workspace.fileDelete('Backed.md'),
     async () => await backed('', 'Backed.md') === null && await page.evaluate(() => ann.backup.gone.some(f => f.name === 'Backed.md')), 'a deleted file is set aside');
   assert.equal(await page.evaluate(async id => (await gmBackups.list(id, 'deleted-files')).length, annId), 1);
   await step(() => ann.backup.restore(ann.backup.gone.find(f => f.name === 'Backed.md')),
-    async () => page.evaluate(async () => (await ann.fileList()).some(f => f.name === 'Backed.md') && (await ann.fileRead('Backed.md')).blob.text().then(t => t === 'v2')),
+    async () => page.evaluate(async () => (await ann.workspace.fileList()).some(f => f.name === 'Backed.md') && (await ann.workspace.fileRead('Backed.md')).blob.text().then(t => t === 'v2')),
     'the deleted file comes back');
-  await step(() => ann.fileDelete('Backed.md'), async () => await backed('', 'Backed.md') === null, 'and is set aside again');
+  await step(() => ann.workspace.fileDelete('Backed.md'), async () => await backed('', 'Backed.md') === null, 'and is set aside again');
   // The backup holds another version than this device, as after an edit on a second device. Nothing
-  // is decided until the player answers, and "Keep the other" then replaces the file here.
-  const local = name => page.evaluate(async name => (await ann.fileRead(name)).blob.text(), name);
-  await step(() => ann.fileWrite('Twice.md', new Blob(['mine'])), async () => await backed('', 'Twice.md') === 'mine', 'a second file goes up');
+  // is decided until the player answers, and "Use the GM backup" then replaces the file here.
+  const local = name => page.evaluate(async name => (await ann.workspace.fileRead(name)).blob.text(), name);
+  await step(() => ann.workspace.fileWrite('Twice.md', new Blob(['mine'])), async () => await backed('', 'Twice.md') === 'mine', 'a second file goes up');
   await page.evaluate(id => gmBackups.write(id, '', 'Twice.md', new Blob(['from the other device'])), annId);
   await step(() => {}, () => page.evaluate(() => ann.backup.conflicts.some(c => c.name === 'Twice.md')), 'the difference is asked about');
   assert.deepEqual([await local('Twice.md'), await backed('', 'Twice.md')], ['mine', 'from the other device']);
   await page.evaluate(() => ann.backup.keep('Twice.md', 'theirs'));
   await page.waitForFunction(() => !ann.backup.busy && !ann.backup.conflicts.length, { timeout: 12000 });
   assert.deepEqual([await page.evaluate(() => ann.backup.error), await local('Twice.md')], ['', 'from the other device']);
-  await step(() => ann.fileDelete('Twice.md'), async () => await backed('', 'Twice.md') === null, 'the second file is set aside');
+  await step(() => ann.workspace.fileDelete('Twice.md'), async () => await backed('', 'Twice.md') === null, 'the second file is set aside');
   assert.equal(await page.evaluate(() => ann.backup.error), '');
-  console.log('A player’s files are backed up to the GM’s game folder as ordinary files, with an earlier version and deleted files kept. Keep the other replaces the file here.');
+  console.log('A player’s files are backed up to the GM’s game folder as ordinary files, with an earlier version and deleted files kept. Use the GM backup replaces the file here.');
+  // A note's deleted text must not reappear through its old snapshots in an export.
+  assert.deepEqual(await page.evaluate(async () => {
+    const entry = await ann.workspace.fileWrite('Forgotten.md', new Blob(['private first draft']));
+    await ann.workspace.fileWrite('Forgotten.md', new Blob(['private final draft']), entry.at);
+    await ann.workspace.fileDelete('Forgotten.md');
+    const removed = await (await ann.personal.exportAll()).text();
+    await ann.workspace.fileWrite('Forgotten.md', new Blob(['fresh start']));
+    const reused = await (await ann.personal.exportAll()).text();
+    await ann.workspace.fileDelete('Forgotten.md');
+    return [removed.includes('Sheet.md'), removed.includes('Forgotten.md'), reused.includes('fresh start'),
+      reused.includes('private first draft'), reused.includes('private final draft')];
+  }), [true, false, true, false, false]);
   await page.click('[data-act=file-back]');
   const press = async act => (await page.waitForSelector(`[data-act="${act}"]:enabled`, { visible: true })).click();
   // A dropped file that could not be added keeps its reason while the files are closed, and blocks a change of storage.
   await page.evaluate(() => {
-    const write = ann.fileWrite;
-    ann.fileWrite = async (name, ...rest) => {
+    const write = ann.workspace.fileWrite;
+    ann.workspace.fileWrite = async (name, ...rest) => {
       if (name === 'handout.pdf') throw new Error('The disk said no.');
-      return write.call(ann, name, ...rest);
+      return write.call(ann.workspace, name, ...rest);
     };
-    window.restoreWrite = () => { ann.fileWrite = write; };
+    window.restoreWrite = () => { ann.workspace.fileWrite = write; };
     const data = new DataTransfer();
     data.items.add(new File(['%PDF-1.4'], 'handout.pdf', { type: 'application/pdf' }));
     document.querySelector('[data-files]').dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true }));
@@ -325,7 +337,7 @@ try {
   await page.waitForSelector('[data-file-adding]', { hidden: true });
   await page.evaluate(() => window.restoreWrite());
   console.log('A file that could not be added stays in the list with its reason after the files were closed and opened again.');
-  const sheet = () => page.evaluate(async () => (await ann.fileRead('Sheet.md')).blob.text());
+  const sheet = () => page.evaluate(async () => (await ann.workspace.fileRead('Sheet.md')).blob.text());
   await press('files-change');
   await press('files-folder');
   await page.waitForSelector('[data-act=storage-copy].primary:enabled');
@@ -358,15 +370,15 @@ try {
   await page.waitForFunction(() => document.querySelector('[data-files-own]')?.innerText.includes('picked/'));
   assert.equal(await sheet(), 'sent');
   await page.evaluate(async () => {
-    const { entry } = await ann.fileRead('Sheet.md');
-    await ann.fileWrite('Sheet.md', new Blob(['separate copy']), entry.at);
+    const { entry } = await ann.workspace.fileRead('Sheet.md');
+    await ann.workspace.fileWrite('Sheet.md', new Blob(['separate copy']), entry.at);
     window.destination = 'empty';
   });
   await press('files-change');
   await press('files-folder');
   await press('storage-switch');
   await page.waitForFunction(() => document.querySelector('[data-files-own]')?.innerText.includes('empty/'));
-  assert.deepEqual(await page.evaluate(() => ann.fileList()), []);
+  assert.deepEqual(await page.evaluate(() => ann.workspace.fileList()), []);
   await press('files-change');
   await press('files-browser');
   await page.waitForSelector('[data-act=storage-copy]:disabled', { visible: true });
@@ -377,20 +389,22 @@ try {
   await page.waitForSelector('[data-act=file-send-copy]:enabled');
   await page.click('[data-act=file-send-copy]');
   await page.waitForSelector('[data-copy-recipient]');
+  assert.match(await page.$eval('.files-confirm', el => el.innerText), /backup may give the GM a readable copy/);
   await page.evaluate(() => [...document.querySelectorAll('[data-copy-recipient]')].find(l => /Bob.*offline/.test(l.textContent)).querySelector('input').click());
   await page.evaluate(() => [...document.querySelectorAll('[data-copy-recipient]')].find(l => l.textContent.includes('GM')).querySelector('input').click());
   await page.click('[data-act=copy-send]');
   await page.waitForSelector('[data-copy-outbox]');
+  assert.match(await page.$eval('[data-copy-outbox]', el => el.textContent), /Pending sends.*this browser/);
   // A sent file waits for the receiver's answer. Nothing is saved before Accept.
   await page.waitForFunction(() => gmPage.copies.offers.length === 1 && ann.copies.waiting.size === 1);
-  assert.deepEqual(await page.evaluate(() => [gmPage.copies.offers[0].name, gmPage.lastCopy, [...ann.copies.waiting.values()]]), ['Sheet.md', '', ['answer']]);
+  assert.deepEqual(await page.evaluate(() => [gmPage.copies.offers[0].name, gmPage.workspace.lastCopy, [...ann.copies.waiting.values()]]), ['Sheet.md', '', ['answer']]);
   await page.waitForFunction(() => /waiting for them to accept/.test(document.querySelector('[data-copy-outbox]').textContent));
   await page.evaluate(() => { const [offer] = gmPage.copies.offers; gmPage.copies.accept(offer.from, offer.id); });
-  await page.waitForFunction(() => ann.copies.pending.length === 1 && gmPage.lastCopy === 'Sheet.md');
-  assert.equal(await page.evaluate(async () => (await gmPage.fileRead('Sheet.md')).blob.text()), 'sent');
+  await page.waitForFunction(() => ann.copies.pending.length === 1 && gmPage.workspace.lastCopy === 'Sheet.md');
+  assert.equal(await page.evaluate(async () => (await gmPage.workspace.fileRead('Sheet.md')).blob.text()), 'sent');
   await page.evaluate(async () => {
-    const { entry } = await ann.fileRead('Sheet.md');
-    await ann.fileWrite('Sheet.md', new Blob(['edited']), entry.at);
+    const { entry } = await ann.workspace.fileRead('Sheet.md');
+    await ann.workspace.fileWrite('Sheet.md', new Blob(['edited']), entry.at);
   });
 
   await page.reload();
@@ -399,19 +413,23 @@ try {
     await window.fileTable(game);
   }, game);
   await page.waitForFunction(() => ann.filesReachable && ann.copies.pending.length === 1);
-  assert.equal(await page.evaluate(async () => (await ann.fileRead('Sheet.md')).blob.text()), 'edited');
+  assert.equal(await page.evaluate(async () => (await ann.workspace.fileRead('Sheet.md')).blob.text()), 'edited');
   await page.evaluate(async id => {
     await gmDisk.write(id, 'Past.md', new Blob(['legacy']));
-    window.showFiles(ann);
+    window.showRecovery(ann);
   }, game.players[0].id);
+  await page.waitForSelector('[data-files-advanced] summary');
+  await page.click('[data-files-advanced] summary');
   await page.waitForSelector('[data-act=files-legacy]:enabled');
   await page.click('[data-act=files-legacy]');
   await page.waitForSelector('[data-import-file="Past.md"]');
   await page.click('[data-import-file="Past.md"]');
+  await page.waitForFunction(() => document.querySelector('[data-import-status]')?.textContent.includes('Saved a copy'));
+  await page.evaluate(() => window.showFiles(ann));
   await page.waitForSelector('[data-file="Past.md"]');
-  assert.equal(await page.evaluate(async () => (await ann.fileRead('Past.md')).blob.text()), 'legacy');
+  assert.equal(await page.evaluate(async () => (await ann.workspace.fileRead('Past.md')).blob.text()), 'legacy');
   assert.equal(await page.evaluate(async id => (await gmDisk.read(id, 'Past.md')).blob.text(), game.players[0].id), 'legacy');
-  assert.deepEqual(await page.evaluate(async () => (await gmPage.fileList()).map(f => f.name)), ['Sheet.md']);
+  assert.deepEqual(await page.evaluate(async () => (await gmPage.workspace.fileList()).map(f => f.name)), ['Sheet.md']);
   console.log('The GM received an explicit copy. A previous note imports through the UI without changing the source.');
 
   await page.evaluate(() => window.joinBob());
@@ -419,11 +437,11 @@ try {
   assert.equal(await page.evaluate(() => bob.filesReachable), false);
   assert.deepEqual(await page.evaluate(async () => {
     await bob.personal.choose('browser');
-    return [await bob.fileList(), bob.copies.pending.length];
+    return [await bob.workspace.fileList(), bob.copies.pending.length];
   }), [[], 0]);
 
   await page.evaluate(async () => {
-    await bob.fileWrite('Sheet.md', new Blob(['original']));
+    await bob.workspace.fileWrite('Sheet.md', new Blob(['original']));
     const send = bob.room.trySend;
     bob.room.trySend = (msg, uuid) => {
       if (msg.t !== 'copy' || msg.op !== 'ack') return send(msg, uuid);
@@ -440,7 +458,7 @@ try {
   await page.waitForFunction(() => !!window.deliverAck);
   assert.equal(await page.evaluate(() => ann.copies.pending.length), 1);
   assert.deepEqual(await page.evaluate(async () => Promise.all(
-    ['Sheet.md', 'Sheet 2.md'].map(async name => (await bob.fileRead(name)).blob.text())
+    ['Sheet.md', 'Sheet 2.md'].map(async name => (await bob.workspace.fileRead(name)).blob.text())
   )), ['original', 'sent']);
   await page.evaluate(() => window.deliverAck());
   await page.waitForFunction(() => ann.copies.pending.length === 0);
@@ -450,28 +468,29 @@ try {
   await page.waitForFunction(() => window.rtcReady());
   const notes = '🎲 Заметки мастера — café\n'.repeat(2501);
   await page.evaluate(async (id, text) => {
-    await bob.fileWrite('Notes.md', new Blob([text]));
+    await bob.workspace.fileWrite('Notes.md', new Blob([text]));
     await bob.sendCopy('Notes.md', [id]);
   }, game.players[0].id, notes);
   // Ann answers in her Files panel: the sender's name, the file and its size, then Accept.
   await page.waitForSelector('[data-copy-offer="Notes.md"] [data-act=copy-accept]');
   assert.match(await page.$eval('[data-copy-offer="Notes.md"]', el => el.textContent), /Bob sent you Notes\.md · \d/);
-  assert.equal(await page.evaluate(async () => (await ann.fileList()).some(f => f.name === 'Notes.md')), false);
+  assert.equal(await page.evaluate(async () => (await ann.workspace.fileList()).some(f => f.name === 'Notes.md')), false);
+  assert.match(await page.$eval('[data-copy-offer="Notes.md"]', el => el.innerText), /The GM can read/);
   await page.click('[data-copy-offer="Notes.md"] [data-act=copy-accept]');
   await page.waitForFunction(() => bob.copies.pending.length === 0);
   // Reject: the file never arrives, and the sender is told and stops offering it.
   await page.evaluate(async id => {
-    await bob.fileWrite('Spoiler.md', new Blob(['do not read']));
+    await bob.workspace.fileWrite('Spoiler.md', new Blob(['do not read']));
     await bob.sendCopy('Spoiler.md', [id]);
   }, game.players[0].id);
   await page.waitForSelector('[data-copy-offer="Spoiler.md"] [data-act=copy-reject]');
   await page.click('[data-copy-offer="Spoiler.md"] [data-act=copy-reject]');
   await page.waitForFunction(() => bob.copies.declined.length === 1 && bob.copies.pending.length === 0);
   assert.equal(await page.$('[data-copy-offer]'), null);
-  assert.equal(await page.evaluate(async () => (await ann.fileList()).some(f => f.name === 'Spoiler.md')), false);
-  await page.evaluate(async () => { bob.copies.dismiss(bob.copies.declined[0].id); await bob.fileDelete('Spoiler.md'); });
+  assert.equal(await page.evaluate(async () => (await ann.workspace.fileList()).some(f => f.name === 'Spoiler.md')), false);
+  await page.evaluate(async () => { bob.copies.dismiss(bob.copies.declined[0].id); await bob.workspace.fileDelete('Spoiler.md'); });
   assert.ok(await page.evaluate(() => window.rtcParts > 1));
-  assert.equal(await page.evaluate(async () => (await ann.fileRead('Notes.md')).blob.text()), notes);
+  assert.equal(await page.evaluate(async () => (await ann.workspace.fileRead('Notes.md')).blob.text()), notes);
   await page.evaluate(() => window.closeRTC());
   console.log('Bob sends a multipart Unicode copy back to Ann over local WebRTC without a GM.');
 
@@ -484,8 +503,53 @@ try {
   await page.click('[data-act=file-restore]');
   await page.waitForSelector('[data-file-open="Sheet 2.md"] textarea');
   assert.equal(await page.$eval('[data-file-text]', el => el.value), 'sent');
-  assert.equal(await page.evaluate(async () => (await ann.fileRead('Sheet.md')).blob.text()), 'edited');
+  assert.equal(await page.evaluate(async () => (await ann.workspace.fileRead('Sheet.md')).blob.text()), 'edited');
   console.log('An earlier version restores to a separate file across reloads.');
+
+  // Upgrade a seat that had explicitly refused peer sync. Its old link and local files survive.
+  await page.evaluate(async game => {
+    const scope = JSON.stringify([game.room, game.players[0].id]);
+    localStorage.removeItem('table.backup.' + scope);
+    localStorage.setItem('table.sync.' + scope, JSON.stringify({ mine: false }));
+    await ann.workspace.fileWrite('Private.md', new Blob(['private text']));
+  }, game);
+  await page.reload();
+  await page.evaluate(async game => {
+    await import('/test/isolated.jsx');
+    await window.fileTable(game);
+  }, game);
+  await page.waitForFunction(() => ann.phase === 'in' && ann.filesReachable && !ann.personal.busy);
+  assert.equal(await page.evaluate(() => ann.backup.flags.on), false);
+  await page.evaluate(() => window.showRecovery(ann));
+  await page.waitForSelector('[data-backup] [data-act=backup-on]:not(:checked)');
+  assert.match(await page.$eval('[data-backup]', el => el.innerText), /Earlier GM copies may remain/);
+  await page.click('[data-backup] [data-act=backup-now]');
+  await page.waitForSelector('[data-backup-gone] summary');
+  await page.click('[data-backup-gone] summary');
+  await page.click('[data-backup-restore-gone="Twice.md"]');
+  await page.waitForFunction(async () => !ann.backup.busy && (await ann.workspace.fileList()).some(f => f.name === 'Twice.md'));
+  assert.equal(await local('Twice.md'), 'from the other device');
+  assert.equal(await page.evaluate(() => ann.backup.flags.on), false);
+  assert.equal(await backed('', 'Private.md'), null);
+  console.log('An old opt-out survives upgrade. Recovering a deleted note keeps uploads off.');
+
+  await page.evaluate(() => window.showFiles(ann));
+  await page.waitForSelector('[data-file="Private.md"] [data-act=file-open]');
+  await page.click('[data-file="Private.md"] [data-act=file-open]');
+  await page.waitForSelector('[data-file-text]');
+  await page.evaluate(() => ann.workspace.fileDelete('Private.md'));
+  await page.type('[data-file-text]', 'keep this edit');
+  await page.waitForSelector('[data-files-conflict=missing]');
+  await press('file-back');
+  await press('file-leave-ok');
+  await page.waitForSelector('[data-recover-note="Private.md"]');
+  await page.click('[data-recover-note="Private.md"]');
+  await page.waitForSelector('[data-files-conflict=missing]');
+  assert.match(await page.$eval('[data-file-text]', el => el.value), /keep this edit/);
+  await press('file-overwrite');
+  await page.waitForSelector('[data-file-save=saved]');
+  assert.match(await local('Private.md'), /keep this edit/);
+  console.log('An unsaved note stays reachable after external deletion and closing its editor.');
 
   await page.evaluate(async () => {
     await window.fileTable(undefined, true);

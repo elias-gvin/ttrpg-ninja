@@ -1,18 +1,20 @@
 // The GM's side: choose the storage folder, manage games, open the table.
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { chatFromLog, logName, type ChatItem } from '../state/chat';
+import { RELEASE_MS } from '../rtc/seatSwitch';
+import { chatFromLog, logName } from '../state/chat';
 import { gameFromFile, gmLink, linksChanged, resetLinks, type Game } from '../state/game';
 import { keep, recall } from '../state/prefs';
-import type { GmSide, Session } from '../state/session';
+import type { GmSide, GmResume, Session } from '../state/session';
 import { folderAccessSupported, Store, type OpenResult } from '../state/store';
 import type { StorageChange } from '../state/storageCopy';
 import { readArchive, type RecordLine } from '../state/archive';
 import { GameSettings } from './GameSettings';
 import { StorageDialog } from './StorageDialog';
 import { JoinScreen, type JoinResult } from './JoinScreen';
-import { Table } from './Table';
-import { claim, forgetLive, handedOver, handover, readLive, takeOver, writeLive, ALIVE_EVERY_MS, LIVE_KEY, type Hold, type LiveRecord } from './gmLive';
+import type { DraftRecovery } from './Chat';
+import { Table, UnsentWork } from './Table';
+import { claim, forgetLive, handedOver, readLive, takeOver, writeLive, ALIVE_EVERY_MS, LIVE_KEY, type Hold, type LiveRecord } from './gmLive';
 
 /** Test aids in the address: #gm&store=test (a private in-browser folder), fake=1. */
 function flags() {
@@ -20,7 +22,7 @@ function flags() {
   return { testStore: p.get('store') === 'test', fake: p.get('fake') === '1' };
 }
 
-type Live = { gameId: string; joined: JoinResult | null; start?: boolean; lastSeen?: number; legacyLog?: boolean; startedAt?: number; history?: ChatItem[]; archive?: RecordLine[]; saveLog?: boolean; board?: boolean | 'hidden'; music?: 'device' | 'tab'; sharing?: boolean };
+type Live = { gameId: string; joined: JoinResult | null; resume: GmResume; legacyLog?: boolean; archive?: RecordLine[]; music?: 'device' | 'tab'; sharing?: boolean };
 
 // A reload of the GM's page must not end the game (GM, 2026-12-17), and since 2026-12-19
 // neither does closing it: the running session is remembered in the browser (gmLive.ts),
@@ -39,7 +41,10 @@ export function GmApp() {
   const [live, setLive] = useState<Live | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   /** The running session is held by another tab of this browser, was just taken over by one, or moved to another device. */
-  const [blocked, setBlocked] = useState<'other' | 'taken' | 'moved' | null>(null);
+  const [blocked, setBlocked] = useState<'other' | { reason: 'taken' | 'moved'; session: Session | null } | null>(null);
+  const gmDraft = useRef<DraftRecovery | null>(null);
+  const activeSession = useRef(session);
+  activeSession.current = session;
   const hold = useRef<Hold | null>(null);
   const gamesRef = useRef<Game[]>([]);
   const pendingLinks = useRef<Game | null>(null);
@@ -49,6 +54,7 @@ export function GmApp() {
   const liveRef = useRef(live);
   liveRef.current = live;
 
+  const legacyLog = (at: number | null) => !!liveRef.current?.legacyLog && liveRef.current.resume.startedAt === at;
   const store = opened?.state === 'open' ? opened.store : null;
 
   const unsavedEvents = useSyncExternalStore(
@@ -76,24 +82,30 @@ export function GmApp() {
       setLive(null);
       setSession(null);
       setView('settings');
-      setBlocked('taken');
+      setBlocked({ reason: 'taken', session: activeSession.current });
     });
   };
 
   /** Go back into a remembered session, as after a reload. */
-  const resume = async (s: Store, was: LiveRecord, view: 'settings' | 'table') => {
+  const resume = async (s: Store, was: LiveRecord, view: 'settings' | 'table', moved = false) => {
+    const owner = hold.current;
     // No table on a game this app cannot save: see openTable.
     if (s.frozen(was.gameId)) return;
     // The chat so far comes back from the session's log. A session without a log
     // (N3) starts again with an empty chat on this page: there is nothing to read.
     const saveLog = was.saveLog !== false;
     const text = saveLog && was.startedAt !== null ? await s.readLog(was.gameId, logName(was.startedAt, !was.preciseLog)) : '';
+    // The accepted offer is already durable. Delay only the new publication.
+    if (moved) await new Promise(resolve => setTimeout(resolve, RELEASE_MS));
+    if (!owner || hold.current !== owner) return;
     const history = chatFromLog(text);
     // A board that was shown stays shown (N10); a screen share cannot, the browser asks first.
     // Music from an input starts again by itself; a share and music from a tab cannot, the GM is told (2026-12-19).
-    setLive(was.startedAt === null ? { gameId: was.gameId, joined: null } : {
-      gameId: was.gameId, joined: null, startedAt: was.startedAt, lastSeen: was.aliveAt ?? was.startedAt,
-      history, archive: readArchive(text), saveLog, legacyLog: !was.preciseLog, board: was.board === 'hidden' ? 'hidden' : was.board === true, music: was.music, sharing: was.sharing === true,
+    const base = { gameId: was.gameId, joined: null };
+    setLive(was.startedAt === null ? { ...base, resume: { closed: was.closed } } : {
+      ...base, archive: readArchive(text), legacyLog: !was.preciseLog, music: was.music, sharing: was.sharing === true,
+      resume: { closed: was.closed, startedAt: was.startedAt, lastSeen: was.aliveAt ?? was.startedAt, history, saveLog,
+        board: was.board === 'hidden' ? 'hidden' : was.board === true },
     });
     setCurrentId(was.gameId);
     setView(view);
@@ -104,10 +116,13 @@ export function GmApp() {
     setLoaded(false);
     store.listGames().then(async (list) => {
       setGames(list);
-      const was = readLive();
-      if (was && list.some((g) => g.id === was.gameId)) {
+      const target = readLive();
+      if (target && list.some(g => g.id === target.gameId)) {
         const h = hold.current ?? await claim();
-        if (h) {
+        const was = readLive(); // The previous owner may have left while claim waited.
+        if (!was || was.gameId !== target.gameId || store.frozen(was.gameId)) {
+          if (h && h !== hold.current) h.release();
+        } else if (h) {
           if (!hold.current) adopt(h);
           await resume(store, was, was.view === 'table' ? 'table' : 'settings');
         } else setBlocked('other');
@@ -118,7 +133,7 @@ export function GmApp() {
 
   // The other tab left the table and released its hold.
   useEffect(() => {
-    if (!blocked) return;
+    if (blocked !== 'other') return;
     const onStorage = (e: StorageEvent) => { if (e.key === LIVE_KEY && e.newValue === null) setBlocked(null); };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
@@ -181,19 +196,19 @@ export function GmApp() {
     get archive() { return liveRef.current?.archive; },
     // The table moves between browsers or machines (G27): the device that takes over carries on
     // with the session this one was running, on a fresh connection, as after a reload.
-    handover: () => handover(readLive(true)),
+    preciseLog: at => !legacyLog(at),
     takeOver: (state) => {
-      const was = live && store ? handedOver(state, live.gameId, Date.now()) : null;
-      if (!was || !store) return null;
+      if (!store || !hold.current || store.frozen(state.gameId)) return false;
+      const was = handedOver(state, Date.now());
       // Remembered at once: a reload before the table is back carries on with the same session.
       writeLive(was);
       setSession(null);
-      void resume(store, was, 'table');
-      return was.startedAt;
+      void resume(store, was, 'table', true);
+      return true;
     },
     log: (startedAt, _event, line) => {
       const now = liveRef.current;
-      if (now && store) store.log(now.gameId, logName(startedAt, !!now.legacyLog && now.startedAt === startedAt), line);
+      if (now && store) store.log(now.gameId, logName(startedAt, legacyLog(startedAt)), line);
     },
     saveMedia: async (file, blob) => {
       // Throws when nothing was written: the session then keeps the bytes in memory
@@ -223,8 +238,7 @@ export function GmApp() {
   useLayoutEffect(() => {
     if (!live || !session || session.checking || session.phase !== 'in' || !hold.current) return;
     const record: LiveRecord = {
-      preciseLog: !live.legacyLog || session.startedAt !== live.startedAt,
-      gameId: live.gameId, startedAt: session.startedAt, view, saveLog: session.saveLog,
+      ...session.handover, view,
       ...(session.musicOn && session.musicSource ? { music: session.musicSource } : {}),
       ...(session.screenOn ? { sharing: true } : {}),
     };
@@ -293,11 +307,12 @@ export function GmApp() {
     );
   }
 
-  if (blocked === 'moved') {
+  if (blocked && blocked !== 'other' && blocked.reason === 'moved') {
     return (
       <Gate
         title="The table moved to another device"
-        text="You took the table over on another browser or machine, so this page left it. A running session goes on there."
+        text="This device left the table. Your campaign folder and pending sends stay here."
+        recovery={blocked.session && <UnsentWork session={blocked.session} draft={gmDraft.current} />}
         action="Back to Game settings"
         act="moved-ok"
         onAction={() => setBlocked(null)}
@@ -306,11 +321,22 @@ export function GmApp() {
   }
   if (blocked) {
     const take = async () => {
+      const target = readLive(true);
+      if (!target || !games.some(g => g.id === target.gameId) || opened.store.frozen(target.gameId)) {
+        setError('Cannot take over here. Check the game folder and finish joining in the other tab. If that tab has closed, reload this page.');
+        return;
+      }
       const h = await takeOver();
-      adopt(h);
-      setBlocked(null);
       const was = readLive(true);
-      if (was && games.some((g) => g.id === was.gameId)) await resume(opened.store, was, 'table');
+      if (!was || was.gameId !== target.gameId || opened.store.frozen(was.gameId)) {
+        h.release();
+        setError('The table changed during the switch. Check the other tab.');
+        return;
+      }
+      setError(undefined);
+      setBlocked(null);
+      adopt(h);
+      await resume(opened.store, was, 'table');
     };
     return blocked === 'other' ? (
       <Gate
@@ -318,14 +344,17 @@ export function GmApp() {
         text="Only one tab can be the GM. Go back to that tab or take over here. The other tab will leave the table and players will see you again after a moment."
         action="Take over here"
         act="take-over"
+        error={error}
         onAction={() => void take()}
       />
     ) : (
       <Gate
         title="The table moved to another tab"
         text="Another tab took over, so this tab left the table."
+        recovery={blocked.session && <UnsentWork session={blocked.session} draft={gmDraft.current} />}
         action="Take it back here"
         act="take-back"
+        error={error}
         onAction={() => void take()}
       />
     );
@@ -349,7 +378,7 @@ export function GmApp() {
       const h = hold.current ?? await claim(1);
       if (!h) return setBlocked('other');
       if (!hold.current) adopt(h);
-      setLive({ gameId: current.id, joined: null, start });
+      setLive({ gameId: current.id, joined: null, resume: { start } });
     } else if (start) {
       session?.start();
     }
@@ -390,16 +419,12 @@ export function GmApp() {
                 setView('settings');
               }}
               onSession={setSession}
-              start={live.start}
-              lastSeen={live.lastSeen}
-              startedAt={live.startedAt}
-              history={live.history}
-              saveLog={live.saveLog}
-              board={live.board}
+              resume={live.resume}
               stopped={{ music: live.music, sharing: live.sharing }}
               onProfile={(name, avatar) => void save({ ...liveGame, gmName: name, gmAvatar: avatar })}
               onLeft={tableClosed}
-              onMoved={() => { tableClosed(); setBlocked('moved'); }}
+              gmDraft={gmDraft}
+              onMoved={() => { tableClosed(); setBlocked({ reason: 'moved', session }); }}
               onConflict={() => setView('table')}
             />
           ) : (
@@ -490,6 +515,7 @@ export function GmApp() {
 function Gate(p: {
   title: string;
   text?: string;
+  recovery?: React.ReactNode;
   action?: string;
   /** For automated checks: data-act of the action button. */
   act?: string;
@@ -503,6 +529,7 @@ function Gate(p: {
       <div className="card narrow">
         <h1>{p.title}</h1>
         {p.text && <p className="dim">{p.text}</p>}
+        {p.recovery}
         {p.error && <div className="warn">{p.error}</div>}
         {p.action && <button className="primary" data-act={p.act} onClick={p.onAction}>{p.action}</button>}
         {p.alt && <button className="quiet" onClick={p.onAlt}>{p.alt}</button>}

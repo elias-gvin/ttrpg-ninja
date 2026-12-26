@@ -1,5 +1,6 @@
+import { readHandover } from '../rtc/seatSwitch';
 import { describe, expect, it, vi } from 'vitest';
-import { forgetLive, handedOver, handover, readLive, resumable, STALE_MS, writeLive } from './gmLive';
+import { forgetLive, handedOver, readLive, resumable, STALE_MS, writeLive } from './gmLive';
 
 describe('the remembered GM session', () => {
   const now = 1_800_000_000_000;
@@ -20,15 +21,16 @@ describe('the remembered GM session', () => {
   });
   it('hands a running session to another device without what belongs to this one', () => {
     const record = { gameId: 'g', startedAt: now - 3 * STALE_MS, view: 'settings' as const, saveLog: false, board: true as const, music: 'device' as const, sharing: true, aliveAt: now - 5_000 };
-    const state = handover(record)!;
-    // An old session is carried on: the other device was alive a moment ago. The board, share and music start again there.
-    expect(handedOver(state, 'g', now)).toEqual({ gameId: 'g', startedAt: record.startedAt, view: 'table', saveLog: false, preciseLog: false, aliveAt: now });
-    expect(resumable(handedOver(state, 'g', now), now)?.startedAt).toBe(record.startedAt);
-    // Another game, an idle table or damaged text: the new device keeps what it was asked to do.
-    expect(handedOver(state, 'other', now)).toBeNull();
-    expect(handedOver(handover({ ...record, startedAt: null })!, 'g', now)).toBeNull();
-    expect(handedOver('{', 'g', now)).toBeNull();
-    expect(handover(null)).toBeUndefined();
+    expect(resumable(record, now)?.startedAt).toBe(record.startedAt);
+    expect(readHandover(JSON.stringify({ ...record, preciseLog: false }), 'g')).toBeUndefined();
+    const state = readHandover(JSON.stringify({ ...record, closed: 0, preciseLog: false }), 'g')!;
+    const live = handedOver(state, now);
+    expect(live).toEqual({ gameId: 'g', closed: 0, startedAt: record.startedAt, view: 'table', saveLog: false, preciseLog: false, aliveAt: now });
+    expect(resumable(live, now)?.startedAt).toBe(record.startedAt);
+    expect(readHandover(JSON.stringify(record), 'other')).toBeUndefined();
+    expect(handedOver({ ...state, startedAt: null }, now)).toMatchObject({ startedAt: null, view: 'table' });
+    expect(readHandover(JSON.stringify({ ...state, closed: state.startedAt }), 'g')).toBeUndefined();
+    expect(readHandover('{', 'g')).toBeUndefined();
   });
 
   it('forgets a public board if persisting the hidden state fails', () => {

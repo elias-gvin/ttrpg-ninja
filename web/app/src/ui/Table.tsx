@@ -8,13 +8,13 @@ import { TableControls, type TableMenu } from './TableControls';
 import { useTableSettings } from './useTableSettings';
 import { useCallMedia } from './useCallMedia';
 import { keep, loadPrefs, recall, saveIdentity, savePrefs } from '../state/prefs';
-import type { ChatItem } from '../state/chat';
-import { Session, type GmSide, type Phase } from '../state/session';
+import { Session, type GmSide, type GmResume, type Phase } from '../state/session';
 import { tighter } from '../rtc/quality';
 import { MediaSettings } from './MediaSettings';
 import { BoardSlot } from './BoardSlot';
-import { Chat, ChatDeliveryNotice } from './Chat';
-import { addingOf, Files, PlayerFileSettings, unsavedOf, type FilesSize } from './Files';
+import { download } from './download';
+import { Chat, ChatDeliveryNotice, type DraftRecovery } from './Chat';
+import { Files, PlayerFileSettings, type FilesSize } from './Files';
 import type { JoinResult } from './JoinScreen';
 import { MusicBar, useGmMusic } from './Music';
 import { Settings } from './Settings';
@@ -34,6 +34,8 @@ interface Props {
   onLeft: (reason: LeftReason) => void;
   /** GM only: another device took the table over, and this page has left it. */
   onMoved?: () => void;
+  /** The GM's recovery screen outlives this table. */
+  gmDraft?: { current: DraftRecovery | null };
   /** GM only: the table is open on another device and waits for the GM's decision. */
   onConflict?: () => void;
   /** Present on the GM's page. */
@@ -45,16 +47,7 @@ interface Props {
   onFileSettings?: () => void;
   /** Lets the GM's Game settings page see who is at the table. */
   onSession?: (s: Session | null) => void;
-  start?: boolean;
-  lastSeen?: number;
-  /** GM only: continue the timer of a session that ran before a reload. */
-  startedAt?: number;
-  /** GM only: the chat of that session so far. */
-  history?: ChatItem[];
-  /** GM only: whether the session picked up after a reload writes its log (N3). */
-  saveLog?: boolean;
-  /** GM only: the board was shown before a reload of this page (N10). */
-  board?: boolean | 'hidden';
+  resume?: GmResume;
   /**
    * GM only: what was playing or shown when this page was last closed or reloaded. Music
    * from an input starts again by itself; a screen share and music from a tab need the
@@ -87,13 +80,28 @@ export function useSession(session: Session | null): number {
   return useSyncExternalStore(store.subscribe, store.get);
 }
 
-export function Table({ link, id, joined, onLeft, onMoved, onConflict, gm, topSlot, visible = true, onFileSettings, onSession, start, lastSeen, startedAt, history, saveLog, board, stopped, onProfile }: Props) {
+export function UnsentWork({ draft, session }: { draft: DraftRecovery | null; session: Session }) {
+  const unsaved = session.workspace.unsaved;
+  const count = useSyncExternalStore(useCallback(fn => unsaved.subscribe(fn), [unsaved]), () => unsaved.notes.size);
+  const { text, comment, pasted } = draft ?? {};
+  if (!text && !comment && !pasted && !count) return null;
+  return <>
+    <p>Keep a copy of unfinished work before leaving this page.</p>
+    {text && <label>Unsent draft<textarea readOnly value={text} /></label>}
+    {comment && <label>Unsent spectator message<textarea readOnly value={comment} /></label>}
+    {pasted && <button className="quiet" onClick={() => download(pasted, pasted.name)}>Download {pasted.name}</button>}
+    {[...unsaved.notes].map(([name, note]) =>
+      <label key={name}>{name} · Unsaved<textarea readOnly value={note.text} /></label>)}
+  </>;
+}
+
+export function Table({ link, id, joined, onLeft, onMoved, onConflict, gmDraft, gm, topSlot, visible = true, onFileSettings, onSession, resume, stopped, onProfile }: Props) {
   const session = useMemo(
     () => new Session({
       room: link.room, password: joined.password, id, name: joined.name, avatar: joined.avatar,
       ...credentials(link),
       saveData: joined.saveData, receive: tighter(link.receive, loadPrefs().receiveLimit),
-      sendLimit: loadPrefs().sendLimit, watch: link.role === 'watch', gm, start, lastSeen, startedAt, history, saveLog, board, fake: link.fake,
+      sendLimit: loadPrefs().sendLimit, watch: link.role === 'watch', gm, ...resume, fake: link.fake,
     }),
     // One session object for the life of this screen.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -101,7 +109,8 @@ export function Table({ link, id, joined, onLeft, onMoved, onConflict, gm, topSl
   );
   useSession(session);
   const room = session.room;
-  const draftRecovery = useRef('');
+  const localDraft = useRef<DraftRecovery | null>(null);
+  const draftRecovery = gmDraft ?? localDraft;
   const moved = room.seatStatus === 'moved';
   const watch = link.role === 'watch';
   const [showPeople, setShowPeople] = useState(false);
@@ -181,7 +190,7 @@ export function Table({ link, id, joined, onLeft, onMoved, onConflict, gm, topSl
   const checking = session.checking || (connected && phase === 'waiting' && session.gmPresent && !link.guest && !watch);
   const active = phase === 'in' && !checking && session.startedAt !== null;
   const idle = phase === 'in' && !checking && !active;
-  const resuming = active && session.startedAt === startedAt;
+  const resuming = active && session.startedAt === resume?.startedAt;
   const hasChat = phase !== 'free';
   const chatCount = session.chatView().length;
   const chatOpen = hasChat && panel === 'chat';
@@ -218,18 +227,15 @@ export function Table({ link, id, joined, onLeft, onMoved, onConflict, gm, topSl
     savePrefs({ filesSize: s });
   };
   // A note whose save failed: a red dot on the 📁 icon, seen even with the files closed (the GM: failures louder).
-  const unsaved = unsavedOf(session);
-  const filesTrouble = useSyncExternalStore(useCallback((fn: () => void) => unsaved.subscribe(fn), [unsaved]), () => unsaved.anyTroubled);
-
+  const { unsaved, uploads, rejected, historyWarning } = session.workspace;
   const [seenCopies, seen] = useState(0);
-  useEffect(() => { if (filesOpen) seen(session.filesRevision); }, [filesOpen, session.filesRevision]);
-  const uploads = addingOf(session);
-  const notAdded = useSyncExternalStore(useCallback((fn: () => void) => uploads.subscribe(fn), [uploads]), () => uploads.anyFailed);
-  const filesAlert = filesTrouble ? 'A note is NOT saved' : notAdded ? 'A file was NOT added' : session.personal?.error || session.copies?.error || session.backup?.error || session.historyWarning;
+  useEffect(() => { if (filesOpen) seen(session.workspace.incoming); }, [filesOpen, session.workspace.incoming]);
+  const filesAlert = unsaved.anyTroubled ? 'A note is NOT saved' : uploads.anyFailed || rejected ? 'A file was NOT added'
+    : session.personal?.error || session.copies?.error || session.backup?.error || historyWarning;
   const filesHint = filesAlert || (session.waitingForStorage && !session.filesReachable ? 'Choose storage to receive a file'
     : session.copies?.offers.length ? 'Someone sent you a file' : session.copies?.declined.length ? 'A file you sent was rejected'
     : session.backup?.conflicts.length ? 'A file differs from your backup' : session.backup?.missing.length ? 'Your backup has files that are not here'
-    : seenCopies < session.filesRevision ? 'New file received' : '');
+    : seenCopies < session.workspace.incoming ? 'New file received' : '');
   const filesLabel = (filesOpen ? 'Hide the files' : 'Files and notes') + (filesHint ? ' · ' + filesHint : '');
 
   // One panel at a time; clicking the lit icon closes it (UI.md §2c).
@@ -351,21 +357,29 @@ export function Table({ link, id, joined, onLeft, onMoved, onConflict, gm, topSl
         ];
   if (room.seatStatus) {
     const busy = room.seatStatus === 'switching';
+    const retry = room.seatStatus === 'retry';
     return <div className="center"><div className="card narrow" data-seat-status={room.seatStatus}>
-      <h1>{moved ? 'You switched to another device' : gm ? 'The table is already open on another device' : 'This seat is already in use'}</h1>
-      {moved ? <>
-        <p>This device has left the table.</p>
-        {draftRecovery.current && <label>Unsent draft<textarea readOnly value={draftRecovery.current} /></label>}
-      </> : <>
-        <p>{busy ? 'Contacting the other device…' : gm
-          ? 'Switching here disconnects the other device and carries on with its running session. The chat so far, the board and the files come from the game folder on this machine. Show the board, share the screen and start music again after the switch. If the other device is off, the table opens here without its session, and that session ends for the players. If it is on but does not answer, this message comes back: leave the table there first.'
-          : 'Switching here will disconnect the other device. If it is offline, wait a moment and retry.'}</p>
-        <div className="row">
-          <button className="primary" disabled={busy} onClick={() => void room.switchHere()}>Switch to this device</button>
-          <button disabled={busy} onClick={() => void room.retrySeat()}>Retry</button>
+      <h1>{moved ? 'You switched to another device' : gm ? 'The table is already open on another device' : 'Continue on this device?'}</h1>
+      {moved ? <p>This device left the table. Your files and pending sends stay here.</p> : <>
+        {room.seatStatus === 'incompatible' && <p className="warn" role="alert">These devices use incompatible versions. Save drafts, reload the older tab, then try again.</p>}
+        {retry && <p className="warn" role="alert">Couldn’t confirm the switch. Check the other device and try again.</p>}
+        {busy ? <p role="status">Contacting the other device…</p> : gm ? <>
+          <p>Hosting will move here. Players stay in the session. Show the board, share your screen and start music again here.</p>
+          <p className="warn">This computer uses its own campaign folder. If you brought only game.json, your files, player backups, board and logs stayed behind.</p>
+        </> : <>
+          <p>Your other device will leave the table. Your files and pending sends stay there.</p>
+          {session.backup && <p>Open Files here to restore available GM backups.</p>}
+        </>}
+        <div className="form">
+          <button className="primary" disabled={busy} onClick={() => void room.switchHere()}>{gm ? 'Continue hosting here' : 'Continue here'}</button>
           <button disabled={busy} onClick={leave}>Cancel</button>
         </div>
+        {retry && !room.canRecoverSeat && <>
+          <p>{gm ? 'If the other device is offline, opening here without a handover ends its session for players.' : 'If the other device is offline, you can try joining again.'}</p>
+          <button onClick={() => void room.retrySeat()}>{gm ? 'Open without handover' : 'Try joining again'}</button>
+        </>}
       </>}
+      <UnsentWork draft={draftRecovery.current} session={session} />
     </div></div>;
   }
   return (
@@ -399,8 +413,8 @@ export function Table({ link, id, joined, onLeft, onMoved, onConflict, gm, topSl
       </div>}
       {room.status === 'reconnecting' && <div className="banner">Connection to the room was lost. Reconnecting… People you already see stay connected.</div>}
       {room.status === 'failed' && <div className="banner bad">Could not reconnect to the room. <button className="quiet" onClick={() => location.reload()}>Reload</button></div>}
-      {room.olderVersionSeen && !room.newerVersionSeen && <div className="banner">An older tab can’t sync with this table. Ask everyone to reload before playing.</div>}
-      {room.newerVersionSeen && <div className="banner">Someone at the table uses a newer version of this page. <button className="quiet" onClick={() => location.reload()}>Reload to update</button></div>}
+      {room.olderVersionSeen && !room.newerVersionSeen && <div className="banner">An older tab can’t sync with this table. Ask whoever has it open to save drafts and reload that tab.</div>}
+      {room.newerVersionSeen && <div className="banner">This tab is out of date. Save drafts before reloading. <button className="quiet" onClick={() => location.reload()}>Reload to update</button></div>}
       {session.gmRefused && <div className="banner bad" role="alert" data-gm-refused>The GM’s page could not be confirmed with your invitation. If this stays after the GM has joined, ask the GM for a new link.</div>}
       {!chatOpen && <ChatDeliveryNotice session={session} />}
       {session.isGm && !!session.joinRequests.length && (

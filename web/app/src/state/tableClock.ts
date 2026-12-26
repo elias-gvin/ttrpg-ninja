@@ -20,6 +20,9 @@ export class TableClock {
 
   constructor(private readonly storageKey?: string) {}
 
+  /** Reloads and remote takeovers must respect the same explicit End. */
+  canResume(startedAt: number) { return startedAt > this.closed; }
+
   get period() { return this.startedAt ?? -this.closed; }
 
   get state(): TableState {

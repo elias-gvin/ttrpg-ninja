@@ -23,6 +23,16 @@ export class LocalData<T> {
   remove(key: string) { return this.request(true, s => s.delete([this.scope, key])); }
   /** Removes every record of this scope. */
   clear() { return this.request(true, s => s.delete(IDBKeyRange.bound([this.scope], [this.scope, []]))); }
+  /** Read keys and values in the same transaction, in IndexedDB key order. */
+  async snapshot(): Promise<Map<string, T>> {
+    let keys!: IDBRequest<IDBValidKey[]>;
+    const values: T[] = await this.request(false, store => {
+      const range = IDBKeyRange.bound([this.scope], [this.scope, []]);
+      keys = store.getAllKeys(range);
+      return store.getAll(range);
+    });
+    return new Map(keys.result.map((key, i) => [(key as string[])[1], values[i]]));
+  }
   list(): Promise<T[]> {
     return this.request(false, s => s.getAll(IDBKeyRange.bound([this.scope], [this.scope, []])));
   }

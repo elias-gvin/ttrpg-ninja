@@ -51,7 +51,7 @@ describe('notes closed before they were saved (review of N11)', () => {
     notes.keep('a.md', { text: 'mine', base: 1 });
     await wait(60);
     expect(tries).toBe(1);
-    await notes.settle();
+    await notes.settle('a.md');
     expect(notes.take('a.md')).toEqual({ text: 'mine', base: 1, stuck: 'changed', failed: true });
     expect(notes.take('a.md')).toBeUndefined();
   });
@@ -63,6 +63,30 @@ describe('notes closed before they were saved (review of N11)', () => {
     await wait(30);
     expect(tries).toBe(0);
     expect(notes.notes.has('a.md')).toBe(true);
+  });
+
+  it('holds a closing editor’s latest draft until both the pending save and its successor finish', async () => {
+    let finish!: (entry: FileEntry) => void;
+    const write = new Promise<FileEntry>(resolve => { finish = resolve; });
+    const saved: (number | string | undefined)[] = [];
+    const notes = new UnsavedNotes(async (name, text, base) => {
+      saved.push(text, base);
+      return { name, bytes: 0, at: 9 };
+    }, () => undefined);
+    notes.keep('a.md', { text: '', base: 1 }, { write, text: 'undone' });
+    expect(notes.notes.get('a.md')?.text).toBe('');
+    const reopening = notes.settle('a.md');
+    finish({ name: 'a.md', bytes: 6, at: 5 });
+    await reopening;
+    expect(saved).toEqual(['', 5]);
+    expect(notes.notes.size).toBe(0);
+  });
+
+  it('does not retry a closing save over another edit on disk', async () => {
+    const notes = new UnsavedNotes(async () => { throw new Error('unexpected'); }, e => (e as Problem).code);
+    notes.keep('a.md', { text: 'later' }, { write: Promise.reject(new Problem('changed')), text: 'first' });
+    await notes.settle('a.md');
+    expect(notes.take('a.md')).toEqual({ text: 'later', failed: true, stuck: 'changed' });
   });
 });
 

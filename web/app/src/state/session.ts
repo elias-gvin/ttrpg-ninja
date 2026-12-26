@@ -4,6 +4,7 @@
 // checks govern the app UI and messages. Room credentials still grant access
 // to the underlying media transport. Free test rooms use neither roster.
 
+import type { Handover } from '../rtc/seatSwitch';
 import { MusicTracks } from './musicTracks';
 import { Membership } from './membership';
 import type { JoinRequest } from './guestApproval';
@@ -71,13 +72,8 @@ export interface GmSide {
   /** Something happened that belongs in the session log. */
   log(startedAt: number, event: LogEvent, line: RecordLine): void;
   archive?: RecordLine[];
-  /** The table moves to another device: what that device needs to carry on with the session. */
-  handover?(): string | undefined;
-  /**
-   * This device took the table over. Answers the start of the session it carries on with,
-   * as the other device sent it, or null when there is none to carry on.
-   */
-  takeOver?(state: string): number | null;
+  preciseLog?(startedAt: number | null): boolean;
+  takeOver?(state: Handover): boolean;
   /** Keep a chat picture as a file with the game. */
   saveMedia?(file: string, blob: Blob): Promise<void>;
   /** Read a chat picture back; null when it is not there. */
@@ -98,6 +94,8 @@ export { FileProblem } from './fileWorkspace';
 export { MAX_QUEUED, FILE_TIMEOUT_MS } from './legacyFiles';
 
 export { MEDIA_TIMEOUT_MS, type MediaState } from './chatAttachments';
+
+export type GmResume = Pick<SessionOptions, 'start' | 'startedAt' | 'closed' | 'lastSeen' | 'history' | 'saveLog' | 'board'>;
 
 export interface SessionOptions {
   saveData?: boolean;
@@ -121,6 +119,7 @@ export interface SessionOptions {
   seatSecret?: string;
   /** GM only: the session was already running before this page was reloaded. */
   startedAt?: number;
+  closed?: number;
   /** GM only: the chat so far, read back from the log after a reload. */
   history?: ChatItem[];
   /**
@@ -213,12 +212,16 @@ export class Session {
     this.isPermanentPlayer = !opts.gm && !!opts.gmId && !opts.watch && !opts.guest;
     this.clock = new TableClock(this.isPermanentPlayer || opts.gm ? 'table.clock.' + JSON.stringify([opts.room, opts.id]) : undefined);
     this.clock.recover(Date.now(), this.isPermanentPlayer);
+    if (opts.gm && opts.closed && Number.isSafeInteger(opts.closed) && opts.closed > this.clock.closed) {
+      this.clock.closed = opts.closed;
+      this.clock.remember(Date.now(), true);
+    }
     this.selfName = opts.name;
     this.selfAvatar = opts.avatar;
     if (opts.gm) {
       if (opts.startedAt) this.feed.reset((opts.gm.archive ?? []).filter(l => l.period === opts.startedAt).map(l => forSeat(l, opts.id)));
       // An older GM tab cannot undo an explicit End recorded in this browser.
-      const resuming = opts.startedAt !== undefined && opts.startedAt > this.clock.closed;
+      const resuming = opts.startedAt !== undefined && this.clock.canResume(opts.startedAt);
       if (resuming && opts.lastSeen !== undefined && Date.now() - opts.lastSeen >= EMPTY_MS) {
         // An old browser heartbeat alone cannot distinguish an empty table from
         // players continuing the same session while the GM was disconnected.
@@ -243,7 +246,10 @@ export class Session {
     }
     if (this.isPermanentPlayer && opts.gmId) {
       this.archive = new SeatArchive(JSON.stringify([opts.room, opts.id]), () => this.emit());
-      this.personal = new PersonalFiles(opts.room, opts.id, () => this.emit(), () => this.workspace.settled());
+      this.personal = new PersonalFiles(opts.room, opts.id, () => this.emit(), () => this.workspace.settled(), (id, changed) => {
+        this.workspace.resetLocation();
+        this.backup?.useLocation(id, changed);
+      });
       if (opts.pin && opts.proof && opts.seatSecret && opts.key) {
         this.checking = true;
         this.seatsOffline = new SeatPeers({
@@ -283,20 +289,11 @@ export class Session {
         ready: () => this.filesReachable && !this.personal?.busy,
         savingData: () => this.saveData,
         congested,
-        list: () => this.fileList(),
-        read: name => worded(name, async () => (await this.fileRead(name)).blob),
-        save: (name, blob) => worded(name, async () => {
-          const entry = await this.workspace.saveCopy(name, blob);
-          this.filesRevision++;
-          this.emit();
-          return entry.name;
-        }),
-        replace: (name, blob) => worded(name, async () => {
-          await this.workspace.fileReplace(name, blob);
-          this.filesRevision++;
-          this.emit();
-        }),
-        send,
+        list: () => this.workspace.fileList(),
+        read: name => worded(name, async () => (await this.workspace.fileRead(name)).blob),
+        save: (name, blob) => worded(name, () => this.workspace.receive(name, blob)),
+        replace: (name, blob, base) => worded(name, () => this.workspace.fileReplace(name, blob, base)),
+        send: (uuid, body) => uuid === this.backupGm && send(opts.gmId!, body),
         changed: () => this.emit(),
       });
       const folder = opts.gm?.backups;
@@ -312,12 +309,7 @@ export class Session {
         online: id => !!this.seatConnection(id),
         ready: () => this.filesReachable && !this.personal?.busy,
         send: (id, msg) => this.sendBackground(id, msg),
-        save: (name, blob) => worded(name, async () => {
-          const saved = await this.workspace.saveCopy(name, blob);
-          this.lastCopy = saved.name;
-          this.filesRevision++;
-          this.emit();
-        }),
+        save: (name, blob) => worded(name, async () => { await this.workspace.receive(name, blob, true); }),
         changed: () => this.emit(),
       });
     }
@@ -390,10 +382,20 @@ export class Session {
    * key, or the GM's key. The GM's page also hands over what it was running.
    */
   private seatIdentity(opts: SessionOptions) {
-    const access = opts.gm?.game().access;
-    if (access) return { publicKey: access.pin, secret: access.privateKey, handover: () => opts.gm?.handover?.() };
+    const game = opts.gm?.game();
+    if (game?.access) return {
+      publicKey: game.access.pin, secret: game.access.privateKey, gameId: game.id,
+      handover: () => this.checking || this.phase !== 'in' ? undefined : JSON.stringify(this.handover),
+      canResume: (startedAt: number) => this.clock.canResume(startedAt),
+    };
     if (opts.gm || !opts.proof || opts.proof.keyHash === null || !opts.seatSecret || opts.proof.id !== opts.id) return undefined;
     return { publicKey: opts.proof.publicKey, secret: opts.seatSecret };
+  }
+
+  /** A single snapshot for the browser heartbeat and a live GM handover. */
+  get handover(): Handover {
+    const gm = this.opts.gm!;
+    return { gameId: gm.game().id, closed: this.clock.closed, startedAt: this.startedAt, saveLog: this.saveLog, preciseLog: gm.preciseLog?.(this.startedAt) ?? true };
   }
 
   get isGm(): boolean { return !!this.opts.gm; }
@@ -948,23 +950,11 @@ export class Session {
   private get backupGm(): string | null {
     const gm = this.opts.gmId;
     const uuid = gm ? this.seatConnection(gm) : undefined;
-    return gm && uuid && this.gmCheck && this.gmUuid === uuid ? gm : null;
+    return gm && uuid && this.gmCheck && this.gmUuid === uuid ? uuid : null;
   }
   private openedFiles = false;
-  filesRevision = 0;
-  // Refresh open Files without raising the incoming-copy badge.
-  localPictureRevision = 0;
   get localFileScope() { return JSON.stringify([this.opts.room, this.opts.id]); }
-  async saveLocalPicture(name: string, blob: Blob) {
-    if (kindOf(name) !== 'picture') throw new FileProblem('picture');
-    const entry = await this.workspace.saveCopy(name, blob);
-    this.filesMadeHere.add(entry.name);
-    this.localPictureRevision++;
-    this.emit();
-    return entry;
-  }
   waitingForStorage = false;
-  lastCopy = '';
   private directory: SeatsMsg['seats'] = [];
 
   // No permission prompts on admission. A new seat chooses storage in Files.
@@ -1028,25 +1018,11 @@ export class Session {
   async sendCopy(name: string, recipients: string[]): Promise<void> {
     const people = this.copyRecipients();
     if (!this.copies || !recipients.length || recipients.some(id => !people.some(p => p.id === id))) throw new FileProblem('denied');
-    const { blob } = await this.fileRead(name);
+    const { blob } = await this.workspace.fileRead(name);
     await this.copies.enqueue(name, blob, recipients);
   }
 
-  private readonly workspace = new FileWorkspace(() => this.localFiles(), () => this.emit());
-
-  get filesMadeHere() { return this.workspace.filesMadeHere; }
-  get historyWarning() { return this.workspace.historyWarning; }
-  dismissHistoryWarning() { this.workspace.dismissHistoryWarning(); }
-  fileList() { return this.workspace.fileList(); }
-  fileListing() { return this.workspace.fileListing(); }
-  fileRead(name: string) { return this.workspace.fileRead(name); }
-  fileWrite(name: string, blob: Blob, base?: number, force?: boolean) {
-    return this.workspace.fileWrite(name, blob, base, force);
-  }
-  fileRename(name: string, to: string) { return this.workspace.fileRename(name, to); }
-  fileDelete(name: string) { return this.workspace.fileDelete(name); }
-  noteVersions(name: string) { return this.workspace.noteVersions(name); }
-  restoreVersion(name: string, id: string) { return this.workspace.restoreVersion(name, id); }
+  readonly workspace = new FileWorkspace(() => this.localFiles(), () => this.emit(), (...names) => this.backup?.localChange(...names));
 
   private localFiles() {
     if (!this.hasFiles) throw new FileProblem('denied');
@@ -1063,15 +1039,9 @@ export class Session {
     return (r.files ?? []).filter(f => allowed(f.name, false));
   }
 
-  async importLegacy(name: string): Promise<FileEntry> {
-    const { host } = this.localFiles();
-    if (!allowed(name, false)) throw new FileProblem('kind');
+  async importLegacy(name: string) {
     if (!this.personal) throw new FileProblem('denied');
-    const r = await this.legacy.request({ op: 'read', name });
-    if (!r.ok) throw new FileProblem(r.error);
-    if (!r.blob) throw new FileProblem('failed');
-    if (this.personal?.host !== host) throw new Error('Storage changed. Select the file again.');
-    return this.workspace.saveCopy(name, r.blob);
+    return this.workspace.importLegacy(name, this.legacy);
   }
 
   /**
@@ -1112,7 +1082,7 @@ export class Session {
     this.boardLoad = null;
     this.emit();
     try {
-      const blob = imported ?? (await this.fileRead(name)).blob;
+      const blob = imported ?? (await this.workspace.fileRead(name)).blob;
       const text = await blob.text();
       if (period !== this.startedAt || this.readingBoard !== seq) return;
       this.boardLoad = { name, text, seq };
@@ -1624,7 +1594,6 @@ export class Session {
       }
     }
     const event = this.members.join(msg, uuid, result);
-    this.delivery.advertise(msg.from, uuid, msg.chatReceipts);
     if (event === 'present') return this.sendRoster(uuid);
     if (event === 'rename') {
       if (result.playerId) gm.seen(result.playerId, result.name, this.saveLog);
@@ -1648,7 +1617,7 @@ export class Session {
     const gm = this.gmUuid;
     if (!gm) return;
     this.room.send(make<HelloMsg>(this.opts.id, {
-      t: 'hello', visit: this.opts.guest ? this.visit : undefined, key: this.opts.key ?? '', name: this.selfName, guest: this.opts.guest, chatReceipts: true,
+      t: 'hello', visit: this.opts.guest ? this.visit : undefined, key: this.opts.key ?? '', name: this.selfName, guest: this.opts.guest,
       ...(this.opts.rec && { show: this.opts.rec.show, who: this.opts.rec.who }),
       ...(this.startedAt !== null ? { resume: this.startedAt } : {}),
     }), gm);
@@ -1808,11 +1777,10 @@ export class Session {
    * GM: carry on with the session another device handed over. A session of this page's
    * own stops here without an End to the table, so only its log is closed.
    */
-  private carryOn(state: string): boolean {
+  private carryOn(state: Handover): boolean {
     const gm = this.opts.gm;
-    const startedAt = gm?.takeOver?.(state) ?? null;
-    if (!gm || startedAt === null) return false;
-    if (this.startedAt !== startedAt) this.log({ type: 'end', game: gm.game().name });
+    if (!gm?.takeOver?.(state)) return false;
+    if (this.startedAt !== state.startedAt) this.log({ type: 'end', game: gm.game().name });
     return true;
   }
 
@@ -1930,7 +1898,7 @@ export class Session {
     this.quality = msg.quality ?? 'auto';
     this.room.audioQuality = audioQuality(msg.audioQuality);
     this.room.priority = priority(msg.priority);
-    this.recQuality = msg.recCall ? 'call' : msg.recQuality ?? 'best';
+    this.recQuality = msg.recQuality ?? 'best';
     this.showPrivate = !!msg.showPrivate;
     this.noLog = !!msg.noLog;
     this.spectatorLog = !!msg.logSpectators;
@@ -1943,7 +1911,7 @@ export class Session {
     this.applySettings(settings);
     this.applyCaps();
     const roster = make<RosterMsg>(this.opts.id, {
-      t: 'roster', chatReceipts: true, startedAt: this.startedAt, closed: this.clock.closed, closedAt: this.clock.closedAt, gmName: this.gmName, people: [...this.roster.values()],
+      t: 'roster', startedAt: this.startedAt, closed: this.clock.closed, closedAt: this.clock.closedAt, gmName: this.gmName, people: [...this.roster.values()],
       ...(this.screenOn && this.room.localScreenId ? { screen: true, screenFeed: this.room.localScreenId } : {}),
       ...(this.boardHidden ? { boardHidden: true as const } : {}),
       ...(this.boardLive ? { board: true as const, boardId: this.boardId, ink:this.layer.scene ? this.ink : '' } : {}),
@@ -2009,14 +1977,13 @@ export class Session {
       if (!uuid || now - (this.sentPresence.get(uuid) ?? 0) < 3_000) continue;
       this.sentPresence.set(uuid, now);
       this.room.send(make<PresenceMsg>(this.opts.id, {
-        t: 'presence', chatReceipts: true, name: this.selfName, ...this.clock.state,
+        t: 'presence', name: this.selfName, ...this.clock.state,
       }), uuid);
     }
   }
 
   private hearPresence(msg: PresenceMsg, uuid: string): void {
     if (this.gmPresent || !this.isPermanentPlayer || this.seatConnection(msg.from) !== uuid) return;
-    this.delivery.advertise(msg.from, uuid, msg.chatReceipts);
     const now = Date.now();
     const previous = this.startedAt;
     this.checking = false;
@@ -2117,7 +2084,7 @@ export class Session {
     if (msg.t === 'backup' || msg.t === 'copy') {
       if (!this.hasFiles || this.seatConnection(msg.from) !== uuid) return;
       // Each side checks who it listens to: a player's page the GM it proved, the GM's page a seat of the game.
-      if (msg.t === 'backup') return (this.backup ?? this.backupHost)?.receive(msg.from, msg);
+      if (msg.t === 'backup') return this.backup ? this.backup.receive(uuid, msg) : this.backupHost?.receive(msg.from, msg);
       if (msg.op === 'offer' && !this.filesReachable && !this.waitingForStorage) {
         this.waitingForStorage = true;
         this.emit();
@@ -2203,7 +2170,7 @@ export class Session {
     const old = this.startedAt;
     // A late roster on the same connection cannot undo a newer Start or End.
     if (this.rosterUuid === uuid) {
-      const closed = msg.closed ?? 0;
+      const closed = msg.closed;
       if (closed < this.clock.closed || (msg.startedAt !== null && msg.startedAt <= this.clock.closed)) return;
       if (old !== null && (msg.startedAt ?? closed) < old) return;
     }
@@ -2212,7 +2179,7 @@ export class Session {
       if (!this.isPermanentPlayer) return;
     }
     // A live GM defines the idle chat period, including after a browser change.
-    this.clock.closed = msg.closed ?? 0;
+    this.clock.closed = msg.closed;
     if (msg.startedAt !== null && msg.startedAt !== old) {
       if (wasIn && (!wasChecking || this.chat.length)) this.divider('start', msg.startedAt);
       this.clock.begin(msg.startedAt, Date.now());
@@ -2220,7 +2187,6 @@ export class Session {
     if (this.rosterUuid !== uuid || msg.relay !== this.relayOffer) this.room.relay?.stop();
     this.relayOffer = msg.relay;
     this.rosterUuid = uuid;
-    this.delivery.advertise(msg.from, uuid, msg.chatReceipts);
     this.checking = this.gmWarning = false;
     this.clock.gmAt = Date.now();
     this.clock.remember(Date.now());

@@ -22,7 +22,7 @@ const sections = [
     ['calls', 'Test audio, apply camera effects and configure media quality.'],
     ['chat', 'Send messages and attachments, roll dice and reveal blind results.'],
     ['board', 'Publish an Excalidraw scene, follow the GM and recover a draft.'],
-    ['files', 'Save notes and handouts, choose storage and sync personal files.'],
+    ['files', 'Save notes and handouts, send copies and restore files from the GM.'],
     ['music', 'Share audio from a Chromium tab or VLC, with optional title and cover.'],
   ]],
   ['Recording & OBS', [

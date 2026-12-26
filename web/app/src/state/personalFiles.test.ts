@@ -36,8 +36,9 @@ function setup() {
   const pick = vi.fn().mockResolvedValue(parent);
   vi.stubGlobal('window', { showDirectoryPicker: pick });
   vi.stubGlobal('navigator', { storage: { getDirectory: async () => parent } });
-  const file = (room = 'room', seat = 'p1') => new PersonalFiles(room, seat, vi.fn());
-  return { file, parent, dirs, pick };
+  const activated = vi.fn();
+  const file = (room = 'room', seat = 'p1') => new PersonalFiles(room, seat, vi.fn(), undefined, activated);
+  return { file, parent, dirs, pick, activated };
 }
 
 afterEach(() => vi.unstubAllGlobals());
@@ -66,13 +67,16 @@ it('restores browser files by room and seat without creating missing folders', a
 });
 
 it('requires a gesture for reconnect and preserves the current host on picker cancellation', async () => {
-  const { file, parent, pick } = setup();
+  const { file, parent, pick, activated } = setup();
   await file().choose('folder');
+  const id = activated.mock.calls[0][0];
+  expect(activated).toHaveBeenCalledWith(expect.any(String), true);
   const next = file();
   await next.restore();
   expect(next.needsPermission).toBe(true);
   expect(parent.requestPermission).not.toHaveBeenCalled();
   await next.choose('reconnect');
+  expect(activated).toHaveBeenLastCalledWith(id, false);
   expect(next.location).toMatch(/^Files\/Table-/);
   const host = next.host;
   expect(host).toBeTruthy();

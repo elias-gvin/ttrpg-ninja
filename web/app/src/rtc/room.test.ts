@@ -20,6 +20,7 @@ const mock = vi.hoisted(() => ({
 vi.mock('@vdoninja/sdk', () => ({
   default: class {
     addEventListener = mock.events.addEventListener.bind(mock.events);
+    state = {uuid:'self'};
     connections = mock.connections;
     view = mock.view;
     stopViewing = mock.stopViewing;
@@ -404,18 +405,20 @@ it('hands a seat between two rooms using a separate data-only viewer, then publi
   }
 });
 
-it('a GM page that takes the table over carries on from what the other device sent, without publishing first', async () => {
+it.each(['normal', 'lost release', 'lost receipt', 'timeout', 'other host', 'wrong game', 'ended here', 'missing end', 'old publisher', 'old viewer'])(
+  'switches the GM only after a verified release or recovery of the same seat (%s)', async scenario => {
+  vi.useFakeTimers();
   const game = await prepareAccess({ ...newGame('Test'), players: [] });
   const seat = { publicKey: game.access!.pin, secret: game.access!.privateKey };
   const options = { ...opts, id: game.gmId, waitForSession: false };
-  const state = JSON.stringify({ gameId: game.id, startedAt: 1_800_000_000_000 });
+  const state = JSON.stringify({ gameId: game.id, startedAt: 1_800_000_000_000, closed: scenario === 'missing end' ? undefined : 0, saveLog: true, preciseLog: false });
   const desk = new Room({ ...options, seat: { ...seat, handover: () => state } });
   const onHandover = vi.fn(() => true);
-  const laptop = new Room({ ...options, seat, onHandover });
+  const laptop = new Room({ ...options, seat: { ...seat, gameId:scenario === 'wrong game' ? 'other' : game.id, canResume: () => scenario !== 'ended here' }, onHandover });
   const media = { mic: true, cam: false };
   const old = mock.events;
   await desk.join(stream(), media);
-  mock.events = new EventTarget();
+  const primary = mock.events = new EventTarget();
   mock.connections.clear();
   await laptop.join(stream(), media);
   event('alert', { message: 'Stream ID is already in use.' });
@@ -425,22 +428,73 @@ it('a GM page that takes the table over carries on from what the other device se
   const relay = (target: EventTarget, uuid: string, data: unknown) =>
     target.dispatchEvent(new CustomEvent('dataReceived', { detail: { uuid, data } }));
   mock.sendData.mockImplementation((data, to) => {
+    const {move} = data as {move?: string};
+    if (move === 'received' && scenario === 'lost receipt') return true;
+    if (move === 'released' && scenario !== 'normal') return true;
+    if (move === 'request' && scenario === 'old viewer') return relay(old, 'viewer', {move});
+    if (move === 'challenge' && scenario === 'old publisher') return relay(viewer, 'desk', {move, nonce:crypto.randomUUID()});
     if (to === 'desk') return relay(old, 'viewer', data);
-    if (to === 'viewer') return relay(viewer, 'desk', data);
+    if (to === 'viewer') return scenario === 'old viewer' || relay(viewer, 'desk', data);
     return true;
   });
   try {
     await laptop.switchHere();
     event('dataChannelOpen', { uuid: 'desk' });
-    await vi.waitFor(() => expect(desk.seatStatus).toBe('moved'));
-    await vi.waitFor(() => expect(onHandover).toHaveBeenCalledExactlyOnceWith(state), { timeout: 3000 });
-    // The caller opens a new table with that session. This room never publishes under the GM's ID.
+    if (scenario === 'old publisher' || scenario === 'old viewer') {
+      if (scenario === 'old viewer') expect(desk.olderVersionSeen).toBe(true);
+      else {
+        expect(laptop.seatStatus).toBe('incompatible');
+        await laptop.retrySeat();
+      }
+      expect(mock.published).toBeNull();
+      expect(desk.seatStatus).toBeUndefined();
+      expect(onHandover).not.toHaveBeenCalled();
+      return;
+    }
+    if (scenario === 'wrong game' || scenario === 'ended here' || scenario === 'missing end') {
+      await vi.waitFor(() => expect(laptop.seatStatus).toBe('retry'));
+      expect(laptop.canRecoverSeat).toBe(false);
+      expect(desk.seatStatus).toBeUndefined();
+      return;
+    }
+    if (scenario === 'lost receipt') {
+      await vi.waitFor(() => expect(mock.sendData).toHaveBeenCalledWith(expect.objectContaining({move:'received'}), 'desk'));
+      expect(desk.seatStatus).toBeUndefined();
+    } else await vi.waitFor(() => expect(desk.seatStatus).toBe('moved'));
+    if (scenario !== 'normal') {
+      await vi.advanceTimersByTimeAsync(13000);
+      expect(laptop.seatStatus).toBe('retry');
+      expect(laptop.canRecoverSeat).toBe(true);
+      if (scenario === 'timeout') {
+        await vi.advanceTimersByTimeAsync(45001);
+        expect(laptop.canRecoverSeat).toBe(false);
+        expect(onHandover).not.toHaveBeenCalled();
+        return;
+      }
+      await laptop.retrySeat();
+      expect(mock.announce).toHaveBeenCalledExactlyOnceWith({streamID:game.gmId});
+      // The SDK resolves publish/announce before the server decides who owns the ID.
+      expect(onHandover).not.toHaveBeenCalled();
+      if (scenario === 'lost receipt') event('alert', {message:'Stream ID is already in use.'});
+      else primary.dispatchEvent(new CustomEvent('videoaddedtoroom', {detail:{
+        streamID:game.gmId, uuid:scenario === 'other host' ? 'other' : 'self',
+      }}));
+      if (scenario !== 'lost release') {
+        expect(laptop.canRecoverSeat).toBe(false);
+        expect(laptop.seatStatus).toBe('retry');
+        expect(onHandover).not.toHaveBeenCalled();
+        return;
+      }
+    }
+    // The destination can reload before the old publisher has finished draining.
+    expect(onHandover).toHaveBeenCalledExactlyOnceWith({ ...JSON.parse(state), closed: 0, saveLog: true, preciseLog: false });
     expect(mock.published).toBeNull();
     expect(laptop.seatStatus).toBe('switching');
   } finally {
     mock.sendData.mockImplementation(() => true);
     await laptop.leave();
     await desk.leave();
+    vi.useRealTimers();
   }
 });
 
@@ -457,4 +511,31 @@ it('publishes no screen or music from a picker answered after the page left the 
   expect(mock.published).toBe(published);
   expect(room.localScreen).toBeNull();
   expect(room.localMusic).toBeNull();
+});
+
+it('keeps an unanswered seat switch out of the table until the user decides to retry', async () => {
+  const room = new Room({...opts, seat:{publicKey:'', secret:''}, waitForSession:false});
+  vi.useFakeTimers();
+  try {
+    await room.join(stream(), {mic:false,cam:false});
+    event('alert', {message:'Stream ID is already in use.'});
+    mock.events = new EventTarget();
+    mock.published = null;
+    await room.switchHere();
+    event('dataChannelOpen', {uuid});
+    await vi.advanceTimersByTimeAsync(13000);
+    expect(room.seatStatus).toBe('retry');
+    expect(mock.published).toBeNull();
+    await room.switchHere();
+    mock.sendData.mockReturnValueOnce(false);
+    event('dataChannelOpen', {uuid});
+    expect(room.seatStatus).toBe('retry');
+    expect(mock.published).toBeNull();
+    await room.retrySeat();
+    expect(room.seatStatus).toBeUndefined();
+    expect(mock.published).not.toBeNull();
+  } finally {
+    await room.leave();
+    vi.useRealTimers();
+  }
 });

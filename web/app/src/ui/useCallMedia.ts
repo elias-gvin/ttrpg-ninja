@@ -111,7 +111,6 @@ export function useCallMedia({ session, joined, watch, closeMenu, onSession }: C
 
   /** Turn the microphone and camera on or off, and tell everyone (with the away state). */
   const applyMedia = (next: { mic: boolean; cam: boolean }, isAway: boolean) => {
-    stream.getAudioTracks().forEach((t) => (t.enabled = next.mic));
     const cam = camera.setEnabled(next.cam);
     mediaNow.current = { away: isAway, mic: next.mic };
     mic.setEnabled(next.mic);
@@ -262,6 +261,7 @@ export function useCallMedia({ session, joined, watch, closeMenu, onSession }: C
       if (kind === 'mic') {
         await mic.replace({ deviceId, clean: cleanup });
       } else if (!await replaceCamera(deviceId, false)) return;
+      if (closed.current) return;
       savePrefs(kind === 'mic' ? { micId: deviceId } : { camId: deviceId });
       bump((n) => n + 1);
     } catch (err) {

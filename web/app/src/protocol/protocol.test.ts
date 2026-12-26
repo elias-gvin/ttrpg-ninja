@@ -141,7 +141,7 @@ describe('messages', () => {
     expect(parse(make<MuteMsg>('gm', { t: 'mute' })).ok).toBe(true);
   });
   it('a custom theme in the roster: two strict "#rrggbb" colours over a base, or nothing (N7)', () => {
-    const base = { t: 'roster' as const, startedAt: 1, gmName: 'GM', people: [] };
+    const base = { t: 'roster' as const, closed: 0, startedAt: 1, gmName: 'GM', people: [] };
     const ok = parse(make<RosterMsg>('gm', { ...base, theme: 'dark', custom: { accent: '#4C8DFF', tint: '#2d4a70' } }));
     expect(ok.ok && (ok.msg as RosterMsg).custom).toEqual({ accent: '#4C8DFF', tint: '#2d4a70' });
     for (const custom of [{ accent: 'red', tint: '#2d4a70' }, { accent: '#4c8dff', tint: '#2d4a7' }, { accent: '#4c8dff;x', tint: '#2d4a70' }, { accent: '#4c8dff' }, 'x']) {
@@ -170,7 +170,7 @@ describe('messages', () => {
     expect(parse(make('p1', { t: 'bget' })).ok).toBe(true);
   });
   it('the roster says "board" only as true, and never together with a screen', () => {
-    const base = { t: 'roster' as const, startedAt: 1, gmName: 'GM', people: [] };
+    const base = { t: 'roster' as const, closed: 0, startedAt: 1, gmName: 'GM', people: [] };
     const on = parse(make<RosterMsg>('gm', { ...base, board: true }));
     expect(on.ok && (on.msg as RosterMsg).board).toBe(true);
     const both = parse(make<RosterMsg>('gm', { ...base, board: true, screen: true, screenFeed: 'gm_abcdefghij_screen' }));
@@ -200,7 +200,7 @@ describe('messages', () => {
   });
 
   it('the roster says "music" only as true (N12)', () => {
-    const base = { t: 'roster' as const, startedAt: 1, gmName: 'GM', people: [] };
+    const base = { t: 'roster' as const, closed: 0, startedAt: 1, gmName: 'GM', people: [] };
     const feeds = { screenFeed: 'gm_abcdefghij_screen', musicFeed: 'gm_abcdefghij_music' };
     const on = parse(make<RosterMsg>('gm', { ...base, music: true, screen: true, ...feeds }));
     expect(on.ok && (on.msg as RosterMsg).music).toBe(true);
@@ -209,7 +209,7 @@ describe('messages', () => {
   });
 
   it('a vouch for a screen or music connection carries a kind and a token of the right shape', () => {
-    const read = (body: object) => parse({ ...make<RosterMsg>('gm', { t: 'roster', startedAt: 1, gmName: 'GM', people: [] }), ...body, people: undefined }).ok;
+    const read = (body: object) => parse({ ...make<RosterMsg>('gm', { t: 'roster', closed: 0, startedAt: 1, gmName: 'GM', people: [] }), ...body, people: undefined }).ok;
     expect(read({ t: 'feed', kind: 'screen', token: 'a'.repeat(20) })).toBe(true);
     expect(read({ t: 'feed', kind: 'music', token: 'a1'.repeat(10) })).toBe(true);
     for (const body of [{ kind: 'camera', token: 'a'.repeat(20) }, { kind: 'screen', token: 'a'.repeat(19) }, { kind: 'screen', token: 'A'.repeat(20) }, { kind: 'screen' }]) {
@@ -218,7 +218,7 @@ describe('messages', () => {
   });
 
   it('a roster names the stream of a screen share and of music, and only the GM\'s own', () => {
-    const base = { t: 'roster' as const, startedAt: 1, gmName: 'GM', people: [] };
+    const base = { t: 'roster' as const, closed: 0, startedAt: 1, gmName: 'GM', people: [] };
     const read = (extra: object) => {
       const r = parse(make<RosterMsg>('gm', { ...base, ...extra }));
       return r.ok ? [(r.msg as RosterMsg).screenFeed, (r.msg as RosterMsg).musicFeed] : 'refused';
@@ -299,8 +299,10 @@ describe('table periods', () => {
     expect(parse(presence).ok).toBe(true);
     expect(parse({ ...presence, closed: 123 }).ok).toBe(false);
     expect(parse({ ...presence, startedAt: null, gmAt: -1 }).ok).toBe(false);
-    const roster = { ...base, t: 'roster', startedAt: null, gmName: 'GM', people: [] };
+    const roster = { ...base, t: 'roster', closed: 0, startedAt: null, gmName: 'GM', people: [] };
     expect(parse(roster).ok).toBe(true);
+    expect(parse({ ...roster, closed: undefined }).ok).toBe(false);
+    expect(parse({ ...roster, startedAt: 123, closed: 123 }).ok).toBe(false);
     for (const k of ['board', 'screen', 'music']) expect(parse({ ...roster, [k]: true }).ok).toBe(false);
   });
 });

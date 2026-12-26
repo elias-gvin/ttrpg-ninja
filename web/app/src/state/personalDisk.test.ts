@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { folderBackups } from './backupFolder';
 import { FilesHost } from './files';
 import { personalDisk } from './personalDisk';
 import { copyStorage } from './storageCopy';
@@ -127,11 +128,39 @@ describe('personal disk', () => {
     expect(await [...dir.bin!.files.values()][0].text()).toBe('secret');
   });
 
+  it('keeps snapshots of a removed note private when its name is reused', async () => {
+    const { dir, disk } = setup();
+    const history = await disk.versions!('p1', 'map.md');
+    await history.keep(new Blob(['private draft']), true);
+    await disk.remove('p1', 'map.md');
+    await disk.write('p1', 'map.md', new Blob(['new note']));
+    expect(await history.list()).toEqual([]);
+    const [archived] = dir.bin!.children.values();
+    expect(await [...archived.files.values()][0].text()).toBe('private draft');
+  });
+
   it('distinguishes an inaccessible folder from an empty collection', async () => {
     const { dir, disk } = setup();
     dir.denied = true;
     await expect(disk.list('p1')).rejects.toThrow('Denied');
     await expect(disk.read('p1', 'map.md')).rejects.toThrow('Denied');
+  });
+
+  it('removes only a new empty placeholder on a failed GM backup write', async () => {
+    const root = new Folder();
+    const dir = await root.getDirectoryHandle('p1', { create: true });
+    const backups = folderBackups(async () => root as unknown as FileSystemDirectoryHandle);
+    const write = () => backups.write('p1', '', 'A.md', new Blob(['hello']));
+    dir.failClose = true;
+    await expect(write()).rejects.toThrow('disk full');
+    expect(dir.files.has('A.md')).toBe(false);
+    dir.files.set('A.md', new File([], 'A.md'));
+    await expect(write()).rejects.toThrow('disk full');
+    expect(dir.files.has('A.md')).toBe(true);
+    dir.files.clear();
+    dir.beforeClose = () => dir.files.set('A.md', new File(['external edit'], 'A.md'));
+    await expect(write()).rejects.toThrow('disk full');
+    expect(await dir.files.get('A.md')?.text()).toBe('external edit');
   });
 
   it('preserves originals if saving, renaming or archiving fails', async () => {
@@ -141,6 +170,7 @@ describe('personal disk', () => {
     bin.failClose = true;
     await expect(disk.write('p1', 'map.md', new Blob(['oops']))).rejects.toThrow('disk full');
     await expect(disk.rename('p1', 'map.md', 'other.md')).rejects.toThrow('disk full');
+    expect(dir.files.has('other.md')).toBe(false);
     await expect(disk.remove('p1', 'map.md')).rejects.toThrow('disk full');
     expect(await dir.files.get('map.md')?.text()).toBe('secret');
   });

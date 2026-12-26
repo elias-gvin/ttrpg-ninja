@@ -14,8 +14,10 @@ When the log is disabled, participants can still see the current session's allow
 
 ## Files and backups
 
-The GM workspace resides in the chosen folder. Keep it private because it holds invitations, preparation and logs. Player files are stored in the chosen browser profile or folder. A permanent player’s files are also [backed up to the GM](files.md#back-up-to-the-gm): ordinary files in the GM’s game folder, which the GM can read. A player can switch this off. The files go only to a GM page that proved it holds the game’s key, never to another page on the GM’s place. Other players hold no copies. A file someone sends you arrives only after you accept it, and then belongs to you.
+Keep the GM workspace private. It holds invitations, preparation, logs and readable backups. Players keep their working files in a browser profile or folder on their own device. **Back up my files to the GM** starts on for a personal link that can verify the GM. Check that choice on each new device before adding sensitive material. Turning it off leaves earlier copies with the GM. [How to restore files](files.md#back-up-to-the-gm)
 
-Review **Files & Storage** before adding sensitive material. Revoking a link changes future access and cannot recall already exported logs, files, recordings or copies. Download important browser data before clearing it. A problem report stays on the device until you choose to share it.
+A sent file belongs to the recipient once accepted. They can edit, export or back it up independently. Even if your backup is off, a recipient’s backup can give the GM a readable copy.
+
+Revoking a link changes future access and cannot recall already exported logs, files, recordings or copies. Download important browser data before clearing it. A problem report stays on the device until you choose to share it.
 
 [Review file controls](files.md#back-up-to-the-gm) · [Review recording consent](recording.md#record-on-each-device)

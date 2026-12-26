@@ -37,7 +37,7 @@ async function requireNew(dir: Dir, name: string, kind: FileSystemHandleKind) {
   throw new Error(`“${name}” already exists in the destination.`);
 }
 
-async function copyFile(file: FileSystemFileHandle, target: Dir) {
+export async function copyFile(file: FileSystemFileHandle, target: Dir) {
   const data = await file.getFile();
   await requireNew(target, file.name, 'file');
   const output = await target.getFileHandle(file.name, { create: true });

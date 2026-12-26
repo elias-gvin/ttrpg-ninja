@@ -4,21 +4,15 @@
 // copies any more, so they are removed. A person's own files live elsewhere and stay.
 
 const DATABASES = ['table-replicas', 'table-replica-bases'];
-const CHOICES = 'table.sync.';
 
 interface Places {
   databases: Pick<IDBFactory, 'deleteDatabase'>;
-  storage: Pick<Storage, 'length' | 'key' | 'removeItem'>;
 }
 
-/** Removes the old copies and the choices that went with them. A browser that blocks storage has none. */
+/** Retain table.sync preferences. Backup still needs them to respect prior opt-outs. */
 export function removeOldCopies(places?: Places): void {
   try {
-    const { databases, storage } = places ?? { databases: indexedDB, storage: localStorage };
+    const databases = places?.databases ?? indexedDB;
     for (const name of DATABASES) databases.deleteDatabase(name);
-    for (let i = storage.length - 1; i >= 0; i--) {
-      const key = storage.key(i);
-      if (key?.startsWith(CHOICES)) storage.removeItem(key);
-    }
   } catch { /* Storage is blocked: nothing was ever kept here. */ }
 }

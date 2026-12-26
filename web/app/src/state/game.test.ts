@@ -190,13 +190,13 @@ describe('who is let in', () => {
 
 describe('GM messages', () => {
   it('accepts a roster and rejects a broken one', () => {
-    const base = { app: 'table', v: PROTOCOL, from: 'gm_1', t: 'roster', startedAt: 1, gmName: 'GM' };
+    const base = { app: 'table', v: PROTOCOL, from: 'gm_1', t: 'roster', closed: 0, startedAt: 1, gmName: 'GM' };
     expect(parse({ ...base, people: [{ id: 'p_1', name: 'Ivan', role: 'player' }] }).ok).toBe(true);
     expect(parse({ ...base, people: [{ id: 'p_1', name: 'Ivan', role: 'boss' }] }).ok).toBe(false);
     expect(parse({ ...base, people: 'everyone' }).ok).toBe(false);
   });
   it('keeps a known room quality and the recorder mark, drops anything else', () => {
-    const base = { app: 'table', v: PROTOCOL, from: 'gm_1', t: 'roster', startedAt: 1, gmName: 'GM' };
+    const base = { app: 'table', v: PROTOCOL, from: 'gm_1', t: 'roster', closed: 0, startedAt: 1, gmName: 'GM' };
     const people = [{ id: 'p_1', name: 'Ivan', role: 'player', rec: 'yes' }, { id: 'g_rec_1', name: 'Recording', role: 'watch', rec: true }];
     const r = parse({ ...base, people, quality: 'high', audioQuality: 'voice' });
     expect(r.ok && r.msg.t === 'roster' && r.msg).toMatchObject({ quality: 'high', audioQuality: 'voice', people: [{ id: 'p_1' }, { id: 'g_rec_1', rec: true }] });

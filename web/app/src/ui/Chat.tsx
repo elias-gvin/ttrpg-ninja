@@ -8,13 +8,15 @@ import { splitLinks } from './links';
 import { usePanelWidth } from './Panel';
 import { chooseFile, isPicture, preparePicture } from './picture';
 
+export type DraftRecovery = Pick<ReturnType<typeof useChatDraft>, 'text' | 'comment' | 'pasted'>;
+
 interface Props {
   session: Session;
   /** This page's stream ID. */
   me: string;
   /** Spectators have their own two audiences in the same chat. */
   watch: boolean;
-  recovery?: { current: string };
+  recovery?: { current: DraftRecovery | null };
 }
 
 /** What "/" offers. Shown as soon as the person types a slash (GM, 2026-12-17: "I don't see any suggestions"). */
@@ -78,8 +80,8 @@ export function Chat({ open, ...props }: Props & { open: boolean }) {
   const draft = useChatDraft();
   const recovery = props.recovery;
   useLayoutEffect(() => {
-    if (recovery) recovery.current = [draft.text, draft.pasted?.name].filter(Boolean).join('\n');
-  }, [recovery, draft.text, draft.pasted]);
+    if (recovery) recovery.current = { text: draft.text, comment: draft.comment, pasted: draft.pasted };
+  }, [recovery, draft.text, draft.comment, draft.pasted]);
   return open ? <ChatPanel {...props} draft={draft} /> : null;
 }
 

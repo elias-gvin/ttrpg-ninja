@@ -26,16 +26,10 @@ interface Transport {
  * recipient was already allowed to see. Never retry a roll command or file upload. */
 export class ChatDelivery {
   readonly delayed = new Map<string, string>();
-  private readonly capable = new Map<string, string>();
   private readonly channels = new Map<string, Channel>();
   private next = 0;
 
   constructor(private readonly io: Transport) {}
-
-  advertise(id: string, uuid: string, supported?: true) {
-    if (supported === true) this.capable.set(id, uuid);
-    else this.capable.delete(id);
-  }
 
   private channel(id: string, uuid: string): Channel {
     const old = this.channels.get(id);
@@ -49,7 +43,7 @@ export class ChatDelivery {
   /** Live traffic can pass a slow history transfer. */
   live(id: string, uuid: string, packet: Packet): boolean {
     if (this.io.connection(id) !== uuid) return false;
-    if (packet.period <= 0 || this.capable.get(id) !== uuid) return this.io.send(packet, uuid);
+    if (packet.period <= 0) return this.io.send(packet, uuid);
     const ch = this.channel(id, uuid);
     this.submit(ch, packet);
     this.schedule(ch);
@@ -98,8 +92,7 @@ export class ChatDelivery {
     // to this connection. The iterator retains an immutable session snapshot.
     while (ch.history && ch.pending.size < 4 && ready()) {
       const { rest, next } = ch.history;
-      if (this.capable.get(ch.id) === ch.uuid) this.submit(ch, next);
-      else if (!this.io.send(next, ch.uuid)) break; // This peer did not advertise receipts.
+      this.submit(ch, next);
       const batch = rest.next();
       ch.history = batch.done ? undefined : { rest, next: batch.value, since: now };
     }
@@ -131,7 +124,6 @@ export class ChatDelivery {
   }
 
   forget(id: string) {
-    this.capable.delete(id);
     const ch = this.channels.get(id);
     if (ch) this.drop(ch);
   }

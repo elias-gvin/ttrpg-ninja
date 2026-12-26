@@ -1,3 +1,5 @@
+import { writeBlob } from './fileIO';
+import { copyFile } from './storageCopy';
 import { kindOf, MAX_NOTE_BYTES, validName } from './files';
 
 const KEEP = 5;
@@ -21,6 +23,28 @@ export class NoteVersions {
   private async folder(create: boolean) {
     const dir = await this.root.getDirectoryHandle('note-history', { create });
     return dir.getDirectoryHandle(this.name, { create });
+  }
+
+  /** A new note can reuse an old name. Keep the old snapshots out of its history
+   * and exports, including orphans left by older versions or external edits. */
+  static async prepareName(root: FileSystemDirectoryHandle, name: string) {
+    if (kindOf(name) !== 'note') return;
+    try {
+      await root.getFileHandle(name);
+      return; // Editing the current note, including a case-only rename.
+    } catch (e) {
+      if ((e as DOMException).name !== 'NotFoundError') throw e;
+    }
+    const history = new NoteVersions(root, name);
+    const entries = await history.list();
+    if (!entries.length) return;
+    const from = await history.folder(false);
+    const bin = await root.getDirectoryHandle('removed-files', { create: true });
+    const to = await bin.getDirectoryHandle(`history-${crypto.randomUUID()} ${name}`, { create: true });
+    for (const { id } of entries) {
+      await copyFile(await from.getFileHandle(id), to);
+      await from.removeEntry(id);
+    }
   }
 
   async list(): Promise<NoteVersion[]> {
@@ -51,16 +75,7 @@ export class NoteVersions {
     if (!force && versions.length && now - versions[0].at < INTERVAL) return;
     const folder = await this.folder(true);
     const id = `snapshot-${now}-${crypto.randomUUID()}.md`;
-    const handle = await folder.getFileHandle(id, { create: true });
-    const output = await handle.createWritable();
-    try {
-      await output.write(original);
-      await output.close();
-    } catch (e) {
-      await output.abort().catch(() => undefined);
-      await folder.removeEntry(id).catch(() => undefined);
-      throw e;
-    }
+    await writeBlob(folder, id, original);
     for (const old of versions.slice(KEEP - 1)) await folder.removeEntry(old.id);
   }
 }

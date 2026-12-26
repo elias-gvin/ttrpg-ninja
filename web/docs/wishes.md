@@ -42,7 +42,7 @@ The first index preserves all 78 numbers in Claude’s [question log](archive/or
 | [Q30](archive/original/OPEN-QUESTIONS.md#L39) | Keep | Give selected people a handout via Send a copy. For people present, a chat attachment also works. |
 | [Q31](archive/original/OPEN-QUESTIONS.md#L43) | Keep | Replace one invitation while retaining its seat. Everyone else keeps their links. |
 | [Q32](archive/original/OPEN-QUESTIONS.md#L44) | Keep | Explain failures, blocked devices, unavailable actions and recovery. Brief GM absence should be survivable. |
-| [Q33](archive/original/OPEN-QUESTIONS.md#L45) | Keep | Separate release, protocol and storage versions. Explain incompatibility before admission. Avoid forced reload. |
+| [Q33](archive/original/OPEN-QUESTIONS.md#L45) | Keep | Preserve saved data and existing invitations where possible. [Ask incompatible tabs to refresh](decisions.md#version-compatibility--agreed). |
 | [Q34](archive/original/OPEN-QUESTIONS.md#L46) | Open | Six people plus OBS is a useful load scenario. Simulated peers help, real upload and playback still need measurement. |
 | [Q35](archive/original/OPEN-QUESTIONS.md#L47) | Keep | Back up ordinary game folders independently. Keep credentials out of exports and shared replicas. |
 | [Q36](archive/original/OPEN-QUESTIONS.md#L48) | Keep | Phone and tablet participation for players. The current phone scope is player participation. See U17 and F08. |

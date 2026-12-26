@@ -1,14 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  Backup, BackupHost, KEEP_DELETED_MS, backupLimit, backupOverview, cleanBackupSettings, validBackup,
+  Backup, BackupHost, KEEP_DELETED_MS, backupLimit, backupChoice, backupOverview, cleanBackupSettings, validBackup,
   type BackupBody, type BackupSettings,
 } from './backup';
 import { memoryBackups } from './backupFolder';
+import { FileWorkspace } from './fileWorkspace';
+import { FilesHost, MAX_FILES, memoryDisk } from './files';
+import { LocalData } from './localData';
 import { digest } from './transfer';
 
 vi.mock('./localData', () => ({
   LocalData: class extends Map {
     constructor() { super(); }
+    snapshot() { return new Map(this); }
     put(key: string, value: string) { this.set(key, value); }
     remove(key: string) { this.delete(key); }
     override async clear() { super.clear(); }
@@ -61,12 +65,12 @@ function table(settings: BackupSettings = {}, wireOf: { delay?: number; held?: b
   function device(files: Record<string, string> = {}, { saving = false, slow = 0 } = {}) {
     let clock = 10;
     const disk = new Map(Object.entries(files).map(([name, text]) => [name, { text, at: ++clock }]));
-    const mode = { saving };
+    const mode = { saving, ready: true };
     const folderTime = () => slow ? sleep(slow) : undefined;
     const backup: Backup = new Backup('room/ann', {
       gm: () => link.gm && link.here === backup ? GM : null,
       send: (_, body) => { link.sent.push(body); const message = wire(body); carry(() => host.receive(ANN, message)); return true; },
-      ready: () => true,
+      ready: () => mode.ready,
       savingData: () => mode.saving,
       list: async () => {
         const listed = [...disk].map(([name, f]) => ({ name, bytes: new Blob([f.text]).size, at: f.at }));
@@ -88,7 +92,7 @@ function table(settings: BackupSettings = {}, wireOf: { delay?: number; held?: b
       backup, disk, mode, texts,
       write(name: string, text: string) { disk.set(name, { text, at: ++clock }); },
       /** This device sits down at the table and looks at the backup. */
-      sit() { link.here = backup; backup.now(); },
+      sit() { link.here = backup; if (backup.flags.on) backup.backUpNow(); else backup.check(); },
       /** Sits down and waits until the backup holds every file of this device as it is now. */
       async done() {
         this.sit();
@@ -126,6 +130,9 @@ describe('backup to the GM', () => {
     const [seat] = await backupOverview(t.folder);
     expect(seat).toMatchObject({ seat: ANN, files: 2, bytes: 11 });
     expect(seat.last).toBeGreaterThan(0);
+    ann.write('Sheet.md', 'edited');
+    ann.backup.localChange('Sheet.md');
+    expect(ann.backup.covers).toBe(false);
   });
 
   it('keeps one version from before the last change, and gives it back as a separate file', async () => {
@@ -237,7 +244,8 @@ describe('backup to the GM', () => {
     await ann.done();
     // Another folder is chosen: nothing is in it yet. Nothing was deleted by the player.
     ann.disk.clear();
-    ann.backup.moved();
+    vi.spyOn(LocalData.prototype, 'clear').mockRejectedValueOnce(new Error('disk busy'));
+    ann.backup.useLocation('empty', true);
     t.link.sent.length = 0;
     ann.sit();
     await until('offered back', () => ann.backup.missing.length === 1);
@@ -256,6 +264,10 @@ describe('backup to the GM', () => {
     expect(Object.keys(t.kept())).toEqual(['Sheet.md']);
     expect(await t.text('', 'Sheet.md')).toBe('one');
     expect(phone.texts()).toEqual({ 'sheet.md': 'typed on the phone' });
+    t.link.sent.length = 0;
+    phone.backup.tick(Date.now() + 16_000);
+    await sleep(10);
+    expect(t.link.sent).toEqual([]);
   });
 
   it('skips and names a file the GM has no room for, and goes on with the rest', async () => {
@@ -293,6 +305,7 @@ describe('backup to the GM', () => {
     await until('told', () => ann.backup.off && ann.backup.status === 'The GM takes no backups in this game.');
     expect(Object.keys(t.kept())).toEqual(['Sheet.md']);
     expect(await t.text('', 'Sheet.md')).toBe('one');
+    expect(ann.backup.conflicts.map(c => c.name)).toEqual(['Sheet.md']);
     const fresh = t.device();
     fresh.sit();
     await until('offered', () => fresh.backup.missing.length === 1);
@@ -316,7 +329,7 @@ describe('backup to the GM', () => {
     // Fetching back is the player's own action: it runs in this mode too.
     phone.backup.restoreAll();
     await until('restored', () => phone.texts()['Sheet.md'] === 'one');
-    phone.backup.now();
+    phone.backup.backUpNow();
     await until('backed up', () => 'Phone.md' in t.kept() && phone.backup.status.startsWith('All your files'));
     expect(phone.backup.paused).toBe(true);
   });
@@ -326,19 +339,19 @@ describe('backup to the GM', () => {
     const ann = t.device({ 'Sheet.md': 'one' });
     await ann.done();
     const fake = { name: 'Evil.md', at: 1, bytes: 1, hash: 'a'.repeat(64) };
-    ann.backup.receive('p_bob', { op: 'index', i: 0, files: [fake] });
+    ann.backup.receive('p_bob', { call: crypto.randomUUID(), op: 'index', i: 0, files: [fake] });
     await new Promise(resolve => setTimeout(resolve, 20));
     expect(ann.backup.missing).toEqual([]);
-    t.host.receive('p_bob', { op: 'put', file: fake, token: 'x'.repeat(36) });
-    t.host.receive('guest', { op: 'probe' });
+    t.host.receive('p_bob', { call: crypto.randomUUID(), op: 'put', file: fake, token: 'x'.repeat(36) });
+    t.host.receive('guest', { call: crypto.randomUUID(), op: 'probe' });
     await new Promise(resolve => setTimeout(resolve, 20));
     expect(await t.folder.seats()).toEqual([ANN]);
     // Without the GM at the table nothing is sent, and the page says why.
     t.link.gm = false;
     t.link.sent.length = 0;
     ann.write('Sheet.md', 'two');
-    ann.backup.now();
-    await until('waits for the GM', () => ann.backup.status === 'The backup runs while the GM is at the table.');
+    ann.backup.backUpNow();
+    await until('waits for the GM', () => ann.backup.status === 'Waiting for GM.');
     expect(t.link.sent).toEqual([]);
   });
 
@@ -348,14 +361,14 @@ describe('backup to the GM', () => {
     await ann.done();
     const sheet = { name: 'Sheet.md', bytes: 3, at: 11, hash: await digest(new Blob(['one'])) };
     const bob = t.link.bob = [];
-    t.host.receive(BOB, { op: 'probe' });
-    t.host.receive(BOB, { op: 'request', file: sheet, request: 'r'.repeat(36) });
-    t.host.receive(BOB, { op: 'drop', name: 'Sheet.md', base: sheet.hash });
+    t.host.receive(BOB, { call: crypto.randomUUID(), op: 'probe' });
+    t.host.receive(BOB, { op: 'request', file: sheet, call: 'r'.repeat(36) });
+    t.host.receive(BOB, { call: crypto.randomUUID(), op: 'drop', name: 'Sheet.md', base: sheet.hash });
     await until('answered', () => bob.length === 3);
     // Bob sees an empty backup, gets no file, and his deletion finds nothing.
     expect(bob).toEqual([
       expect.objectContaining({ op: 'index', files: [] }),
-      { op: 'no', why: 'failed', name: 'Sheet.md' },
+      { op: 'no', why: 'failed', name: 'Sheet.md', call: 'r'.repeat(36) },
       expect.objectContaining({ op: 'index', files: [] }),
     ]);
     expect(await t.text('', 'Sheet.md')).toBe('one');
@@ -368,7 +381,7 @@ describe('backup to the GM', () => {
     const ann = t.device({ 'Sheet.md': 'one', 'Map.png': 'pixels' }, { slow: 20 });
     await ann.done();
     t.wire.held = true;
-    ann.backup.now();
+    ann.backup.backUpNow();
     await until('an answer is on its way', () => t.link.held.length > 0);
     ann.backup.reset();
     ann.backup.tick();
@@ -379,7 +392,7 @@ describe('backup to the GM', () => {
     // A backed up note that grew past the size the backup takes: named, and the backup keeps what it has.
     ann.write('Sheet.md', 'x'.repeat(200_001));
     ann.sit();
-    await until('named', () => ann.backup.skipped.includes('Sheet.md') && ann.backup.status.startsWith('Your files are backed up, except'));
+    await until('named', () => ann.backup.skipped.includes('Sheet.md') && ann.backup.status === '1 of 2 files backed up.');
     expect(t.link.sent.some(m => m.op === 'drop')).toBe(false);
     expect(Object.keys(t.kept()).sort()).toEqual(['Map.png', 'Sheet.md']);
     expect(ann.backup.missing).toEqual([]);
@@ -428,7 +441,7 @@ describe('backup to the GM', () => {
     ann.backup.tick();
     await until('waits', () => ann.backup.status.includes('Low bandwidth mode'));
     expect('Old.md' in t.kept()).toBe(true);
-    ann.backup.now();
+    ann.backup.backUpNow();
     await until('set aside again', () => !('Old.md' in t.kept()));
     expect(ann.backup.missing).toEqual([]);
   });
@@ -450,7 +463,7 @@ describe('backup to the GM', () => {
       send: (_, body) => room-- > 0 && got.push(wire(body)) > 0,
     });
     try {
-      host.receive(ANN, { op: 'probe' });
+      host.receive(ANN, { call: crypto.randomUUID(), op: 'probe' });
       await until('all pages', () => got.some(m => m.op === 'index' && !m.more));
     } finally {
       clearInterval(draining);
@@ -479,17 +492,460 @@ describe('backup to the GM', () => {
     const id = 'x'.repeat(36);
     for (const f of [{ ...file, name: '../Notes.md' }, { ...file, name: 'settings.json' }, { ...file, bytes: 20_000_000 },
       { ...file, extra: 1 }, { ...file, hash: 'short' }, { ...file, state: 'gone' }, { ...file, state: 'new' }]) {
-      expect(validBackup({ op: 'index', i: 0, files: [f as never] })).toBe(false);
+      expect(validBackup({ call: crypto.randomUUID(), op: 'index', i: 0, files: [f as never] })).toBe(false);
     }
-    expect(validBackup({ op: 'index', i: 0, files: [file, { ...file, state: 'old' }, { ...file, state: 'gone', since: 5 }] })).toBe(true);
-    expect(validBackup({ op: 'index', i: 0, files: Array(26).fill(file) })).toBe(false);
-    expect(validBackup({ op: 'drop', name: 'backup-index.json', base: file.hash })).toBe(false);
-    expect(validBackup({ op: 'put', file, token: id, base: 'nope' })).toBe(false);
-    expect(validBackup({ op: 'no', why: 'because' as never })).toBe(false);
-    expect(validBackup({ op: 'request', file, request: id, state: 'gone' })).toBe(true);
+    expect(validBackup({ call: crypto.randomUUID(), op: 'index', i: 0, files: [file, { ...file, state: 'old' }, { ...file, state: 'gone', since: 5 }] })).toBe(true);
+    expect(validBackup({ call: crypto.randomUUID(), op: 'index', i: 0, files: Array(26).fill(file) })).toBe(false);
+    expect(validBackup({ call: crypto.randomUUID(), op: 'drop', name: 'backup-index.json', base: file.hash })).toBe(false);
+    expect(validBackup({ call: crypto.randomUUID(), op: 'put', file, token: id, base: 'nope' })).toBe(false);
+    expect(validBackup({ call: crypto.randomUUID(), op: 'no', why: 'because' as never })).toBe(false);
+    expect(validBackup({ op: 'probe' } as BackupBody)).toBe(false);
+    expect(validBackup({ op: 'request', file, call: id, state: 'gone' })).toBe(true);
     expect(validBackup({ op: 'steal' } as never)).toBe(false);
     expect(cleanBackupSettings({ off: true, megabytes: 250, files: 500 })).toEqual({ off: true, megabytes: 250, files: 500 });
     expect(cleanBackupSettings({ off: 'yes', megabytes: 1e9, files: -1 })).toBeUndefined();
     expect(backupLimit({ megabytes: 250, files: 500 })).toEqual({ bytes: 250_000_000, files: 500 });
+  });
+});
+
+describe('backup privacy and recovery', () => {
+  it('a waiting tab cannot undo an opt-out when it takes the seat', async () => {
+    const t = table();
+    const first = t.device(), next = t.device({ 'Private.md': 'private' });
+    first.backup.set(false);
+    t.link.here = next.backup;
+    next.backup.tick();
+    await sleep(20);
+    expect(next.backup.flags.on).toBe(false);
+    expect(t.link.sent).toEqual([]);
+    expect(backupChoice('room/ann').choice.on).toBe(false);
+  });
+
+  it('a stale upload cannot rewrite consent after the last block was sent', async () => {
+    const t = table({}, { delay: 10 });
+    const ann = t.device({ 'A.md': 'one', 'B.md': 'private' });
+    ann.sit();
+    await until('first file sent', () => t.link.sent.some(m => m.op === 'data'));
+    localStorage.setItem('table.backup.room/ann', '{"on":false}');
+    await until('first arrived', () => !!t.kept()['A.md']);
+    await sleep(50);
+    expect(t.kept()['B.md']).toBeUndefined();
+    expect(ann.backup.flags.on).toBe(false);
+    expect(t.link.sent.filter(m => m.op === 'put')).toHaveLength(1);
+  });
+
+  it('keeps confirmation dates per location, separate from consent', async () => {
+    const t = table();
+    const ann = t.device({ 'A.md': 'one' });
+    ann.backup.useLocation('one', true);
+    await ann.done();
+    const restored = t.device().backup;
+    restored.useLocation('one', false);
+    expect(restored.flags.last).toBeGreaterThan(0);
+    restored.useLocation('two', false);
+    expect(restored.flags.last).toBeUndefined();
+    expect(localStorage.getItem('table.backup.room/ann')).toBeNull();
+  });
+
+  it('rejects a cancelled listing even when a new probe is pending', async () => {
+    const t = table(), ann = t.device({ 'A.md': 'one' });
+    await ann.done();
+    t.wire.held = true;
+    ann.sit();
+    await until('first probe', () => t.link.held.length === 1);
+    ann.backup.reset();
+    await t.folder.remove(ANN, '', 'A.md');
+    ann.sit();
+    await until('second probe', () => t.link.held.length === 2);
+    t.link.held.shift()!();
+    await sleep(10);
+    expect(ann.backup.covers).toBe(false);
+    t.wire.held = false;
+    t.link.held.shift()!();
+    await until('new acknowledgement', () => ann.backup.covers);
+    expect(await t.text('', 'A.md')).toBe('one');
+  });
+
+  it('does not rotate an external edit into history with the wrong hash', async () => {
+    const t = table({}, { delay: 10 }), ann = t.device({ 'A.md': 'first' });
+    await ann.done();
+    ann.write('A.md', 'next');
+    t.link.sent.length = 0;
+    ann.sit();
+    await until('overlap', () => t.link.sent.some(m => m.op === 'data'));
+    await t.folder.write(ANN, '', 'A.md', new Blob(['other']));
+    await sleep(90);
+    expect(await t.text('', 'A.md')).toBe('other');
+    expect(t.kept('previous-versions')).toEqual({});
+    ann.backup.tick();
+    await until('conflict', () => ann.backup.conflicts.length === 1);
+  });
+
+  it.each(['replace', 'delete'])('protects an external edit during the final %s', async operation => {
+    const t = table(), ann = t.device({ 'A.md': 'first' });
+    await ann.done();
+    const write = t.folder.write;
+    t.folder.write = async (seat, area, name, blob) => {
+      const result = await write(seat, area, name, blob);
+      if (name === 'backup-index.json') {
+        t.folder.write = write;
+        await write(ANN, '', 'A.md', new Blob(['other']));
+      }
+      return result;
+    };
+    if (operation === 'delete') ann.disk.clear();
+    else ann.write('A.md', 'next');
+    ann.sit();
+    await until('staged', () => t.folder.write === write);
+    ann.sit();
+    await until('rechecked', () => !!(ann.backup.missing.length || ann.backup.conflicts.length));
+    expect(await t.text('', 'A.md')).toBe('other');
+    expect(t.kept('deleted-files')).toEqual({});
+  });
+
+  it('keeps the staged deletion if the GM original has already disappeared', async () => {
+    const t = table(), ann = t.device({ 'A.md': 'first' });
+    await ann.done();
+    const write = t.folder.write;
+    t.folder.write = async (seat, area, name, blob) => {
+      const result = await write(seat, area, name, blob);
+      if (name === 'backup-index.json') await t.folder.remove(ANN, '', 'A.md');
+      return result;
+    };
+    ann.disk.clear();
+    ann.sit();
+    await until('recoverable', () => ann.backup.gone.length === 1);
+    ann.backup.restore(ann.backup.gone[0]);
+    await until('recovered', () => !ann.backup.busy);
+    expect(ann.texts()['A.md']).toBe('first');
+  });
+
+  it('a stale disk timestamp cannot keep blocking the next upload', async () => {
+    const t = table(), ann = t.device({ 'A.md': 'first' });
+    await ann.done();
+    t.folder.files.get(ANN + '//A.md')!.blob = new Blob(['other']);
+    ann.write('A.md', 'next');
+    ann.write('B.md', 'later');
+    ann.sit();
+    await sleep(20);
+    ann.sit();
+    await until('second file', () => !!t.kept()['B.md']);
+    expect(ann.backup.conflicts.map(c => c.name)).toEqual(['A.md']);
+  });
+
+  it('a save-only click cannot become permission to replace the GM copy', async () => {
+    const t = table();
+    await t.device({ 'A.md': 'original' }).done();
+    const ann = t.device({ 'A.md': 'mine' });
+    ann.backup.set(false);
+    ann.sit();
+    await until('listed', () => !!ann.backup.conflicts.length);
+    ann.backup.keep('A.md', 'both');
+    localStorage.setItem('table.backup.room/ann', '{"on":true}');
+    await until('copied', () => !ann.backup.busy);
+    ann.sit();
+    await until('choice still needed', () => ann.backup.covers || !!ann.backup.conflicts.length);
+    expect(await t.text('', 'A.md')).toBe('original');
+    expect(ann.texts()['A 2.md']).toBe('original');
+  });
+
+  it('keeps a partial restore visible after the GM reconnects', async () => {
+    const t = table();
+    await t.device({ 'A.md': 'one', 'B.md': 'two' }).done();
+    const ann = t.device();
+    ann.sit();
+    await until('listed', () => ann.backup.missing.length === 2);
+    t.wire.delay = 10;
+    ann.backup.restoreAll();
+    await until('first file', () => ann.disk.size === 1);
+    t.link.gm = false;
+    ann.backup.tick();
+    t.link.gm = true;
+    ann.backup.tick();
+    await until('one left', () => ann.backup.missing.length === 1);
+    expect(ann.backup.error).toContain('interrupted');
+    expect(ann.backup.covers).toBe(false);
+    ann.backup.restoreAll();
+    await until('all recovered', () => !ann.backup.busy);
+    expect(ann.backup.error).toBe('');
+    expect(ann.disk.size).toBe(2);
+  });
+
+  it('scans the GM folder once per listing, including restore all', async () => {
+    const t = table();
+    const list = vi.spyOn(t.folder, 'list');
+    await t.device({ 'A.md': 'one', 'B.md': 'two' }).done();
+    expect(list).toHaveBeenCalledTimes(1);
+    const phone = t.device();
+    phone.sit();
+    await until('listed', () => phone.backup.missing.length === 2);
+    phone.backup.restoreAll();
+    await until('restored', () => phone.disk.size === 2);
+    expect(list).toHaveBeenCalledTimes(2);
+  });
+
+  it('respects legacy opt-outs and unreadable preferences before any upload', async () => {
+    const t = table();
+    localStorage.setItem('table.sync.room/ann', JSON.stringify({ mine: false }));
+    const ann = t.device({ 'Secret.md': 'private' });
+    expect(ann.backup.flags.on).toBe(false);
+    t.link.here = ann.backup;
+    ann.backup.tick();
+    expect(t.link.sent).toEqual([]);
+    ann.backup.set(true);
+    await until('opted in', () => ann.backup.covers);
+    expect(backupChoice('room/ann').choice.on).toBe(true);
+    for (const raw of ['{', 'null', '{}', '{"on":1}']) {
+      localStorage.setItem('table.backup.room/ann', raw);
+      expect(backupChoice('room/ann').choice.on).toBe(false);
+    }
+    vi.spyOn(localStorage, 'getItem').mockImplementation(() => { throw new Error('blocked'); });
+    expect(backupChoice('room/ann').choice.on).toBe(false);
+  });
+
+  it('keeps the failed opt-out warning through a restore and a connection reset', async () => {
+    const t = table();
+    await t.device({ 'A.md': 'safe' }).done();
+    const ann = t.device();
+    vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw new Error('full'); });
+    ann.backup.set(false);
+    ann.sit();
+    await until('listed', () => !!ann.backup.missing.length);
+    ann.backup.restoreAll();
+    await until('restored', () => !ann.backup.busy);
+    expect(ann.backup.error).toContain('Uploads may resume');
+    ann.backup.reset();
+    expect(ann.backup.error).toContain('Uploads may resume');
+    expect(ann.backup.flags.on).toBe(false);
+  });
+
+  it('rehashes known writes even on a filesystem with coarse timestamps', async () => {
+    const t = table();
+    const ann = t.device({ 'A.md': 'first' });
+    await ann.done();
+    ann.disk.get('A.md')!.text = 'other';
+    ann.backup.localChange('A.md');
+    await ann.done();
+    expect(await t.text('', 'A.md')).toBe('other');
+  });
+
+  it('queues an explicit conflict choice while another upload is finishing', async () => {
+    const t = table({}, { delay: 5 });
+    await t.device({ 'A.md': 'theirs' }).done();
+    const ann = t.device({ 'A.md': 'mine', 'B.md': 'uploading' });
+    t.link.sent.length = 0;
+    ann.sit();
+    await until('in flight', () => t.link.sent.some(m => m.op === 'data'));
+    ann.backup.keep('A.md', 'mine');
+    await until('choice applied without another click', () => ann.backup.covers);
+    expect(await t.text('', 'A.md')).toBe('mine');
+    expect(await t.text('', 'B.md')).toBe('uploading');
+  });
+
+  it('keeps a receipt for the first edit when a second edit lands during upload', async () => {
+    const t = table({}, { delay: 10 });
+    const ann = t.device({ 'A.md': 'first' });
+    ann.sit();
+    await until('in flight', () => t.link.sent.some(m => m.op === 'data'));
+    ann.write('A.md', 'second');
+    ann.backup.localChange('A.md');
+    ann.backup.backUpNow();
+    await until('compared again', () => ann.backup.covers || !!ann.backup.conflicts.length);
+    expect(ann.backup.conflicts).toEqual([]);
+    expect(await t.text('', 'A.md')).toBe('second');
+    expect(await t.text('previous-versions', 'A.md')).toBe('first');
+  });
+
+  it.each(['removed', 'edited'])('cannot approve a local version that was already %s', async change => {
+    const t = table();
+    await t.device({ 'A.md': 'GM version' }).done();
+    const ann = t.device({ 'A.md': 'shown' });
+    ann.sit();
+    await until('conflict', () => !!ann.backup.conflicts.length);
+    if (change === 'removed') ann.disk.clear();
+    else ann.write('A.md', 'new edit');
+    t.link.sent.length = 0;
+    ann.backup.keep('A.md', 'mine');
+    await until('rechecked', () => !!ann.backup.missing.length || ann.backup.conflicts[0]?.mine.bytes === 8 || !!t.link.sent.find(m => m.op === 'drop' || m.op === 'put'));
+    expect(t.link.sent.every(m => m.op === 'probe')).toBe(true);
+    expect(await t.text('', 'A.md')).toBe('GM version');
+  });
+
+  it('saving a separate GM copy while off never authorizes replacing the original on re-enable', async () => {
+    const t = table();
+    const ann = t.device({ 'A.md': 'original' });
+    await ann.done();
+    ann.backup.set(false);
+    ann.write('A.md', 'local edit');
+    ann.backup.check();
+    await until('conflict', () => ann.backup.conflicts.length === 1);
+    await ann.backup.keep('A.md', 'both');
+    await until('copy', () => !ann.backup.busy);
+    expect(ann.texts()).toEqual({ 'A.md': 'local edit', 'A 2.md': 'original' });
+    ann.backup.set(true);
+    await until('compared again', () => ann.backup.covers || !!ann.backup.conflicts.length);
+    expect(ann.backup.conflicts.map(c => c.name)).toEqual(['A.md']);
+    expect(await t.text('', 'A.md')).toBe('original');
+  });
+
+  it('checks once while off and never overrides Low bandwidth when the GM changes policy', async () => {
+    const settings: BackupSettings = { off: true };
+    const t = table(settings);
+    const ann = t.device({ 'A.md': 'private' }, { saving: true });
+    t.link.here = ann.backup;
+    ann.backup.tick();
+    await until('disabled by GM', () => ann.backup.off);
+    delete settings.off;
+    ann.backup.check();
+    await until('checked again', () => !ann.backup.off);
+    expect(t.link.sent.map(m => m.op)).toEqual(['probe', 'probe']);
+    ann.backup.set(false);
+    ann.backup.check();
+    await until('one-off check', () => ann.backup.status.includes('No current files'));
+    ann.backup.tick(Date.now() + 60_000);
+    await sleep(10);
+    expect(t.link.sent.map(m => m.op)).toEqual(['probe', 'probe', 'probe']);
+  });
+
+  it('honors the GM turning off backup while a file is in flight', async () => {
+    const settings: BackupSettings = {};
+    const t = table(settings, { delay: 10 });
+    const ann = t.device({ 'A.md': 'hello' });
+    ann.sit();
+    await until('upload', () => t.link.sent.some(m => m.op === 'data'));
+    settings.off = true;
+    await until('refused', () => ann.backup.off);
+    expect(t.kept()).toEqual({});
+  });
+
+  it('reads the location history once for a batch of uploads', async () => {
+    const ann = table().device(Object.fromEntries(Array.from({ length: 100 }, (_, i) => [i + '.md', 'a'])));
+    const reads = vi.spyOn(LocalData.prototype, 'snapshot');
+    await ann.done();
+    expect(reads).toHaveBeenCalledTimes(1);
+  });
+
+  it('restores on request with backup off and sends neither private files nor deletions', async () => {
+    const t = table();
+    const ann = t.device({ 'Sheet.md': 'recover', 'Keep.md': 'keep' });
+    await ann.done();
+    ann.backup.set(false);
+    ann.disk.clear();
+    ann.write('Private.md', 'on this device only');
+    t.link.sent.length = 0;
+    ann.backup.check();
+    await until('listed', () => ann.backup.missing.length === 2);
+    ann.backup.restoreAll();
+    await until('restored', () => !ann.backup.busy);
+    expect(ann.texts()).toMatchObject({ 'Sheet.md': 'recover', 'Keep.md': 'keep' });
+    expect(ann.backup.flags.on).toBe(false);
+    expect(t.link.sent.some(m => m.op === 'put' || m.op === 'data' || m.op === 'drop')).toBe(false);
+  });
+
+  it('never counts empty or skipped-only backups as complete', async () => {
+    const ann = table().device();
+    await ann.done();
+    expect(ann.backup.flags.last).toBeUndefined();
+    ann.write('Large.md', 'x'.repeat(200_001));
+    ann.sit();
+    await until('skipped', () => ann.backup.status === '0 of 1 files backed up.');
+    expect(ann.backup.flags.last).toBeUndefined();
+    expect(ann.backup.covers).toBe(false);
+  });
+
+  it('continues past a broken file, retries it and clears the error after success', async () => {
+    const t = table();
+    const write = t.folder.write;
+    t.folder.write = async (seat, area, name, blob) => {
+      if (name === 'A.md') throw new Error('locked');
+      return write(seat, area, name, blob);
+    };
+    const ann = t.device({ 'A.md': 'locked', 'B.md': 'fine' });
+    ann.sit();
+    await until('partial', () => ann.backup.confirmed === 1);
+    expect(await t.text('', 'B.md')).toBe('fine');
+    expect(ann.backup.error).toContain('A.md');
+    expect(ann.backup.flags.last).toBeUndefined();
+    t.folder.write = write;
+    ann.backup.tick(Date.now() + 16_000);
+    await until('retried', () => ann.backup.covers);
+    expect(ann.backup.error).toBe('');
+  });
+
+  it('keeps the original recoverable if deletion fails to update the index', async () => {
+    const t = table();
+    const ann = t.device({ 'Sheet.md': 'recover' });
+    await ann.done();
+    const write = t.folder.write;
+    t.folder.write = async (seat, area, name, blob) => {
+      if (name === 'backup-index.json') throw new Error('full');
+      return write(seat, area, name, blob);
+    };
+    ann.disk.clear();
+    ann.sit();
+    await until('failed', () => !!ann.backup.error);
+    t.folder.write = write;
+    const phone = t.device();
+    phone.sit();
+    await until('recoverable', () => phone.backup.missing.length === 1);
+    expect(await t.text('', 'Sheet.md')).toBe('recover');
+    expect(t.kept('deleted-files')).toEqual({});
+  });
+
+  it.each(['missing', 'damaged'])('protects files when the index is %s', async state => {
+    const t = table();
+    await t.device({ 'Sheet.md': 'original' }).done();
+    if (state === 'missing') await t.folder.remove(ANN, '', 'backup-index.json');
+    else await t.folder.write(ANN, '', 'backup-index.json', new Blob(['{']));
+    const phone = t.device({ 'Sheet.md': 'different' });
+    phone.sit();
+    await until('refused', () => !!phone.backup.error);
+    expect(await t.text('', 'Sheet.md')).toBe('original');
+  });
+
+  it('finishes interrupted recovery and preserves edits made during a transfer', async () => {
+    const t = table();
+    await t.device({ 'Sheet.md': 'GM version' }).done();
+    const phone = t.device();
+    phone.sit();
+    await until('listed', () => phone.backup.missing.length === 1);
+    t.wire.delay = 5;
+    phone.backup.restoreAll();
+    phone.mode.ready = false;
+    await until('interrupted', () => !phone.backup.busy);
+    expect(phone.backup.error).toContain('interrupted');
+    phone.mode.ready = true;
+    phone.backup.tick();
+    await until('automatic check', () => phone.backup.status.includes('No files'));
+    expect(phone.backup.error).toContain('interrupted');
+    phone.write('Sheet.md', 'local');
+    phone.sit();
+    await until('conflict', () => phone.backup.conflicts.length === 1);
+    await phone.backup.keep('Sheet.md', 'theirs');
+    phone.write('Sheet.md', 'later edit');
+    await until('finished', () => !phone.backup.busy);
+    expect(phone.texts()['Sheet.md']).toBe('later edit');
+    expect(phone.backup.error).toContain('changed');
+  });
+
+  it('fits a backup larger than 100 files on a fresh device', async () => {
+    const t = table({ files: 250 });
+    await t.device(Object.fromEntries(Array.from({ length: 101 }, (_, i) => [i + '.md', 'note']))).done();
+    const host = new FilesHost(memoryDisk());
+    const files = new FileWorkspace(() => ({ host, who: ANN, gm: false }), () => {});
+    const phone = new Backup('new', {
+      gm: () => GM, send: (_, body) => { t.host.receive(ANN, wire(body)); return true; },
+      ready: () => true, savingData: () => false, list: () => files.fileList(),
+      read: async n => (await files.fileRead(n)).blob, save: async (n, b) => (await files.saveCopy(n, b)).name,
+      replace: async (n, b, base) => { await files.fileReplace(n, b, base); }, changed() {},
+    });
+    t.link.here = phone;
+    phone.tick();
+    await until('listed', () => phone.missing.length === 101);
+    expect(phone.restoreSlots).toBe(MAX_FILES);
+    phone.restoreAll();
+    await until('restored', () => !phone.busy);
+    expect(await files.fileList()).toHaveLength(101);
+    expect(phone.error).toBe('');
   });
 });

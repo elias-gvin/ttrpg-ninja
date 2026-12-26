@@ -23,7 +23,6 @@ describe('chat delivery', () => {
 
   it('only a receipt from the original seat, connection and session releases a batch', () => {
     const { out, send, ack } = setup();
-    out.advertise('ann', 'connection', true);
     out.live('ann', 'connection', packet('one'));
     const original = send.mock.calls[0][0];
     const n = original.receipt!;
@@ -40,7 +39,6 @@ describe('chat delivery', () => {
 
   it('bounds unacknowledged history, lets live text through, and pauses retries under load', () => {
     const { out, send, buffered, ack } = setup();
-    out.advertise('ann', 'connection', true);
     out.history('ann', 'connection', ['a', 'b', 'c', 'd', 'e'].map(id => packet(id)).values());
     expect(send).toHaveBeenCalledTimes(4);
     out.live('ann', 'connection', packet('live'));
@@ -58,17 +56,17 @@ describe('chat delivery', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('supports peers without receipts and never retries idle chat', () => {
-    const { out, send } = setup();
+  it('retries failed history sends but never retries idle chat', () => {
+    const { out, send, ack } = setup();
     send.mockReturnValueOnce(false);
     out.history('ann', 'connection', [packet('missed')].values());
-    vi.advanceTimersByTime(15_000);
+    vi.advanceTimersByTime(2_000);
     expect(send).toHaveBeenCalledTimes(2);
-    out.advertise('ann', 'connection', true);
+    out.confirm(ack(send.mock.calls[0][0].receipt!), 'connection');
     out.live('ann', 'connection', packet('idle', -42));
     vi.advanceTimersByTime(15_000);
     expect(send).toHaveBeenCalledTimes(3);
-    expect(send.mock.calls.every(([msg]) => msg.receipt === undefined)).toBe(true);
+    expect(send.mock.calls[2][0].receipt).toBeUndefined();
     expect(vi.getTimerCount()).toBe(0);
   });
 });

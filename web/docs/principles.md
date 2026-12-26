@@ -37,6 +37,16 @@ The existing workflow uses VDO.Ninja, Excalidraw or Draw.io, Discord dice, YouTu
 | Simplicity with room to grow | Start with the smallest behavior that works through join, play, disconnect and return. Every optional feature adds combinations to test. |
 | Keep risky features optional | The GM wants [feature flags](technology.md#feature-flags) so a group can continue basic play without experimental infrastructure or editing paths. Availability, permission and personal consent are separate decisions. |
 
+### File ownership and recovery
+
+1. Your files live on your device.
+2. Your GM can keep a readable backup.
+3. Sending a file gives someone their own independent copy.
+4. Switching devices moves your seat. Restore available files separately.
+5. The GM owns the campaign folder and is responsible for preserving it.
+
+Show the storage location, audience and recovery choices where the person makes each decision. See the [file decisions](decisions.md#files) and [player guide](../app/guide/pages/files.md).
+
 ### When a possibility becomes a requirement
 
 **An architectural possibility alone does not make a feature a requirement.** Before adding a feature to the plan, name the concrete problem it solves for the GM or players and weigh that benefit against the added complexity. Keep promising ideas available for later discussion, as with [offline launch and PWA](decisions.md#link-only-entry--revised-scope).
@@ -47,7 +57,7 @@ The existing workflow uses VDO.Ninja, Excalidraw or Draw.io, Discord dice, YouTu
 | --- | --- |
 | Can a stranger host or join without the GM’s desktop setup? | Keep a browser path. Treat automation as an optional convenience. |
 | Does this interrupt the conversation? | Give common actions working defaults. Explain failures at the point of action. |
-| Who decides, who keeps a copy and who can see it later? | Declare live and archived audiences separately. Keep replicas outside the normal file list and agent scope. |
+| Who decides, who keeps a copy and who can see it later? | Declare live and archived audiences separately. Keep player backups outside the GM’s normal file list and agent scope. |
 | What survives a closed tab, a repeat click or a second device? | Preserve drafts and identity. Reconcile confirmed actions. Mark uncertainty. |
 | What is the simplest useful boundary? | Separate a recurring game from one sitting. Prefer an independent handout over a shared editor until ongoing updates justify it. |
 | What evidence shows it worked? | Check the saved file, the recipient’s page and the recording. Write down the reason and the evidence separately. |
@@ -56,7 +66,7 @@ These applications synthesize the [original principles](archive/original/PRD.md#
 
 ## Principles Codex proposes adding
 
-1. **Separate ownership, availability and authority.** A player can author a sheet, a browser can hold the working copy and a willing peer can retain a replica. Each is a separate choice.
+1. **Separate ownership, availability and authority.** A player owns their character sheet, edits a local file and decides whether the GM can keep a readable backup.
 2. **Preserve personal work first.** A local save and a remote acknowledgement are distinct facts. Expose that distinction when it matters.
 3. **Limit the effect of a failure.** Losing music should leave conversation intact. Losing contact with the GM should leave a cached sheet usable.
 4. **Preserve the intended audience.** A missing recipient must never turn a direct draft into a public message. Unpublished board content stays on the GM’s machine.

@@ -3,7 +3,7 @@ import { BoardSaves } from '../src/state/boardSaves';
 import { createRoot } from 'react-dom/client';
 import Board from '../src/ui/Board';
 import { CaptureControls } from '../src/ui/CaptureControls';
-import { Files } from '../src/ui/Files';
+import { Files, PlayerFileSettings } from '../src/ui/Files';
 import { parse } from '../src/protocol/messages';
 import { Chat } from '../src/ui/Chat';
 import { Recorder } from '../src/ui/Recorder';
@@ -60,7 +60,7 @@ window.viewer = (role) => {
 window.recordBoard = () => {
   Room.prototype.join = async function () {
     this.peers.set('gm', { id: 'gm', uuid: 'uid', name: 'GM', stream: new MediaStream() });
-    this.onMessage({ t: 'roster', from: 'gm', startedAt: 1, gmName: 'GM', board: true,
+    this.onMessage({ t: 'roster', closed: 0, from: 'gm', startedAt: 1, gmName: 'GM', board: true,
       people: [{ id: 'rec', role: 'watch', name: 'OBS', rec: true }] }, 'uid');
     const send = (payload, id) => this.onMessage({
       t: 'board', from: 'gm', id, i: 0, n: 1, data: JSON.stringify(payload),
@@ -274,13 +274,14 @@ async function connectPair(first, second, links) {
   await describe(b.pc, a.pc);
 }
 
+window.showRecovery = session => root.render(<PlayerFileSettings session={session} expanded />);
 window.showFiles = session => root.render(<Files key={session === window.ann ? 'ann' : 'bob'} session={session} size="wide" />);
 
 window.recordMusic = () => {
   window.music = new MediaStream();
   Room.prototype.join = async function () {
     this.peers.set('gm', { id: 'gm', uuid: 'uid', name: 'GM', stream: new MediaStream() });
-    this.onMessage({ t: 'roster', from: 'gm', startedAt: 1, gmName: 'GM', music: true, musicFeed: 'gm_abcdefghij_music',
+    this.onMessage({ t: 'roster', closed: 0, from: 'gm', startedAt: 1, gmName: 'GM', music: true, musicFeed: 'gm_abcdefghij_music',
       screen: true, screenFeed: 'gm_abcdefghij_screen',
       people: [{ id: 'rec', role: 'watch', name: 'OBS', rec: true }] }, 'uid');
   };
@@ -304,7 +305,7 @@ window.recordMix = (show = 'all', sound = true) => {
   Room.prototype.join = async function () {
     const gm = { id: 'gm', uuid: 'uid', name: 'GM', stream: new MediaStream(), mic: true, cam: false };
     this.peers.set('gm', gm);
-    this.onMessage({ t: 'roster', from: 'gm', startedAt: Date.now(), gmName: 'GM', music: true, musicFeed: 'gm_abcdefghij_music',
+    this.onMessage({ t: 'roster', closed: 0, from: 'gm', startedAt: Date.now(), gmName: 'GM', music: true, musicFeed: 'gm_abcdefghij_music',
       people: [{ id: 'rec', role: 'watch', name: 'OBS', rec: true }] }, 'uid');
     window.addMic = () => {
       gm.stream = window.gmVoice;

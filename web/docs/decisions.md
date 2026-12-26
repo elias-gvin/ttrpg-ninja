@@ -114,16 +114,20 @@ These describe desired behavior. Implementation and verification are separate.
 ### Seats and access
 
 - A seat belongs to one game. The GM creates it and the player manages their name, avatar and files. Characters need no separate entity. No global account, password or device enrollment.
-- A personal link grants access to the seat, including recovery of available synchronized files. Anyone holding it, potentially including the GM, can act as that player. The group accepts this tradeoff for easy device switching.
+- A personal link grants access to the seat, including recovery of available GM backups. Anyone holding it, potentially including the GM, can act as that player. The group accepts this tradeoff for easy device switching.
 - One active participant per seat. Offer explicit takeover on a second connection and preserve unsent local work. Defer companion devices, multiple windows and guest promotion.
 - Kick disconnects immediately. The person may immediately rejoin. Remove player retires the seat and invitation, preserving available metadata and legitimately held materials for recovery. It grants no new access to personal files. Replace link preserves the seat. Reset all links preserves the game and seats.
 
 ### Files
 
-- Everyone browses only their own collection in the app. Game settings may show administrative information. The GM has no special file browser. Owners may edit externally. Editing someone else’s replica through the filesystem is unsupported.
-- Any permanent seat can send independent copies to one or more other seats, including the GM, with sync off. The recipient manages their own copy. Shared, centrally updated materials are deferred.
+Follow the [five rules for file ownership and recovery](principles.md#file-ownership-and-recovery). A local save, a confirmed GM backup and a delivered copy are separate outcomes. Show the backup choice before storing the first file. Respect an earlier opt-out, including across upgrades. Players can ask for existing backups without enabling uploads.
+
+A seat switch transfers the active connection. The sending browser keeps pending deliveries. Players restore missing files separately and choose explicitly between conflicting versions. GMs move the entire campaign folder to preserve its contents. Transferring only `game.json` is an advanced option for access and settings.
+
+- Everyone browses only their own collection in the app. Game settings may show administrative information. The GM has no special file browser. Owners may edit externally. Editing another person’s backup directly in the folder is unsupported.
+- Any permanent seat can send independent copies to one or more other seats, including the GM, with backup off. The recipient manages their own copy. Shared, centrally updated materials are deferred.
 - Ask about storage on first opening Files, never as a condition of joining. Recommend an ordinary folder where supported and offer browser storage and export. The player can change the location later.
-- When changing an open location, show the source and destination and offer **Copy existing files** or **Switch without copying**. Highlight copying into an empty location, especially when leaving browser storage. Both choices preserve the originals. The two locations then evolve independently.
+- When changing an open location, show the source and destination and offer **Copy files and switch** or **Use destination as it is**. Highlight copying into an empty location, especially when leaving browser storage. Both choices preserve the originals. The two locations then evolve independently.
 - The GM changes the whole workspace after leaving the table. Copy `table.json`, `games/` and `removed/` including private invitations and logs. Leave unrelated items at the workspace root alone. Players change only their dedicated seat folder, including note history and deleted files. Device preferences and pending deliveries remain in the browser.
 - Copy only into an empty workspace or empty seat subfolder to avoid merging different campaigns or overwriting newer edits. Keep the previous location active until copying succeeds. A failed transfer can leave a partial destination. Report it and keep the originals intact.
 - Use limited local Markdown recovery snapshots. Leave Git entirely to the user. Snapshot frequency, retention, conflict UI and deleted-file recovery details remain open.
@@ -205,11 +209,15 @@ The GM opens a workspace containing the game’s GM configuration. To switch com
 
 **Recovery.** Defer rebuilding the GM workspace from other participants’ replicas. The GM manages workspace backups independently. Routine session reconnection and player file synchronization remain separate.
 
-**Cross-device GM takeover · wording to confirm.** Working assumption: defer transfer of a live GM role between machines. This leaves player takeover and the existing same-browser GM tab guard unchanged.
+**Cross-device GM takeover · 26 December 2026.** [G27](wishes.md) supersedes the earlier proposal to defer live handover. The destination must already have the game’s key. When the current host confirms the switch, a running session continues and an idle table stays idle. The campaign folder stays on its original device. The GM must transfer it separately. The same-browser tab guard still applies.
 
 ### Version compatibility · agreed
 
-Track the app release, network protocol and storage format independently. Different releases can play together if their protocols are compatible. Detect incompatibility before admission and offer a manual update on the outdated client. Never force a reload during play. Protect newer workspace formats against writes by older releases.
+- **Preserve saved user data across versions.** Read or migrate existing data. If a format is too new to write safely, leave it untouched.
+- **Preserve existing invitation links where possible.** An app update alone should never require a new invitation. Revoked access or a changed game key can still require a replacement.
+- **Do not guarantee interoperability between different running app versions.** Ask users to save drafts and refresh outdated tabs when necessary. Never force a reload during play.
+
+Track the app release, live protocol and storage format independently. Bump the protocol when a change makes live messages incompatible. Explain the mismatch before admission or a device switch. Keep the existing seat until the incoming device confirms the handover.
 
 ### Link-only entry · revised scope
 

@@ -4,7 +4,7 @@ import { FileProblem, type Session } from '../state/session';
 import { CameraPicture } from '../state/cameraPicture';
 import { FilesIcon } from './icons';
 
-export type CameraFiles = Pick<Session, 'backup' | 'localFileScope' | 'filesReachable' | 'fileList' | 'fileRead' | 'saveLocalPicture' | 'filesRevision' | 'localPictureRevision'>;
+export type CameraFiles = Pick<Session, 'backup' | 'localFileScope' | 'filesReachable' | 'workspace'>;
 
 export const pictureError = (reason: unknown) => reason instanceof FileProblem
   ? errorText(reason.code) : reason instanceof Error ? reason.message : 'Could not open this picture.';
@@ -32,7 +32,7 @@ function Picture({ files, entry, selected, pick }: {
   useEffect(() => {
     let closed = false;
     async function read() {
-      const { blob } = await files.fileRead(entry.name);
+      const { blob } = await files.workspace.fileRead(entry.name);
       if (closed) return;
       const bitmap = await createImageBitmap(blob, { resizeWidth: 256 });
       try {
@@ -72,11 +72,11 @@ export function CameraPictures({ files, selection, select, upload }: {
     let closed = false;
     fail('');
     if (!files || !ready) { list([]); return; }
-    void files.fileList().then(items => {
+    void files.workspace.fileList().then(items => {
       if (!closed) list(items.filter(item => kindOf(item.name) === 'picture').sort((a,b) => b.at - a.at));
     }, reason => { if (!closed) fail(pictureError(reason)); });
     return () => { closed = true; };
-  }, [files, ready, files?.filesRevision, files?.localPictureRevision, refresh]);
+  }, [files, ready, files?.workspace.incoming, files?.workspace.pictures, files?.workspace.location, refresh]);
   useEffect(() => { if (browse) searchBox.current?.focus(); }, [browse]);
   const names = files ? recent(files) : [];
   const matches = entries.filter(e => e.name.toLowerCase().includes(text.toLowerCase()));

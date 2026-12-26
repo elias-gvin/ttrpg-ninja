@@ -1,3 +1,4 @@
+import { lookup, removeUnchanged, writeBlob } from './fileIO';
 import { NoteVersions } from './noteVersions';
 import { validName, type FileDisk, type FileEntry } from './files';
 
@@ -8,43 +9,10 @@ function checkName(name: string) {
   if (!validName(name)) throw new Error('Invalid personal file name');
 }
 
-async function lookup(dir: Dir, name: string) {
-  try {
-    return await dir.getFileHandle(name);
-  } catch (e) {
-    if ((e as DOMException).name === 'NotFoundError') return null;
-    throw e;
-  }
-}
-
-async function put(dir: Dir, name: string, blob: Blob): Promise<File> {
-  const handle = await dir.getFileHandle(name, { create: true });
-  const stream = await handle.createWritable();
-  try {
-    await stream.write(blob);
-    await stream.close();
-  } catch (e) {
-    await stream.abort().catch(() => undefined);
-    throw e;
-  }
-  const saved = await handle.getFile();
-  if (saved.size !== blob.size) throw new Error('Incomplete file write');
-  return saved;
-}
-
-/** Never remove an original until a copy has closed and the source still matches. */
-async function removeUnchanged(dir: Dir, name: string, original: File) {
-  const now = await (await dir.getFileHandle(name)).getFile();
-  if (now.lastModified !== original.lastModified || now.size !== original.size) {
-    throw new Error('File changed during copy');
-  }
-  await dir.removeEntry(name);
-}
-
 async function archive(dir: Dir, name: string, original: File) {
   const bin = await dir.getDirectoryHandle('removed-files', { create: true });
   const kept = `${new Date().toISOString().replace(/:/g, '-')} ${crypto.randomUUID()} ${name}`;
-  const backup = await put(bin, kept, original);
+  const backup = await writeBlob(bin, kept, original);
   await removeUnchanged(dir, name, original);
   return { bin, kept, backup };
 }
@@ -73,7 +41,8 @@ export function personalDisk(dir: Dir): FileDisk {
     },
     async write(_, name, blob) {
       checkName(name);
-      return entry(name, await put(dir, name, blob));
+      await NoteVersions.prepareName(dir, name);
+      return entry(name, await writeBlob(dir, name, blob));
     },
     async rename(_, from, to) {
       checkName(from);
@@ -87,11 +56,12 @@ export function personalDisk(dir: Dir): FileDisk {
         // On case-insensitive disks both spellings refer to the same entry.
         // Leave the backup in removed-files if creating the new spelling fails.
         const { bin, kept, backup } = await archive(dir, from, original);
-        const saved = await put(dir, to, backup);
+        const saved = await writeBlob(dir, to, backup);
         await bin.removeEntry(kept).catch(() => undefined);
         return entry(to, saved);
       }
-      const saved = await put(dir, to, original);
+      await NoteVersions.prepareName(dir, to);
+      const saved = await writeBlob(dir, to, original);
       await removeUnchanged(dir, from, original);
       return entry(to, saved);
     },

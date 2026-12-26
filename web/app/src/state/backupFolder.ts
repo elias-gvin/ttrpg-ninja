@@ -1,3 +1,4 @@
+import { writeBlob } from './fileIO';
 // Where the GM's page keeps the backups of the players' files (F17): ordinary files in the
 // game folder, one folder per seat, readable with any program and without the app.
 //
@@ -76,18 +77,7 @@ export function folderBackups(root: (create: boolean) => Promise<Dir | null>): B
     async write(seat, area, name, blob) {
       if (!plain(name)) throw new Error('not a file name');
       const dir = (await open(seat, area, true))!;
-      const handle = await dir.getFileHandle(name, { create: true });
-      const stream = await handle.createWritable();
-      try {
-        await stream.write(blob);
-        await stream.close();
-      } catch (e) {
-        await stream.abort().catch(() => undefined);
-        throw e;
-      }
-      const saved = await handle.getFile();
-      if (saved.size !== blob.size) throw new Error('Incomplete file write');
-      return saved.lastModified;
+      return (await writeBlob(dir, name, blob)).lastModified;
     },
     async remove(seat, area, name) {
       if (!plain(name)) return;

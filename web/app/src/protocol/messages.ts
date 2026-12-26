@@ -15,28 +15,16 @@ import { validCapture, type CaptureBody } from '../state/capture';
 import { validRule, type SeatRule } from '../state/access';
 import { MAX_ROLL, MAX_TEXT, PART_CHARS, partsFor, validFile, validImage, validItem, type ChatFile, type ChatImage, type ChatItem } from '../state/chat';
 import { priority, type Priority } from '../rtc/bandwidth';
-import { audioQuality, isQuality, videoRequest, type AudioQuality, type VideoRequest, type Quality } from '../rtc/quality';
+import { audioQuality, isQuality, videoRequest, type AudioQuality, type VideoRequest, type Quality, type RecordingQuality } from '../rtc/quality';
 import { validAvatar } from '../ui/avatar';
 import { LARGE_MAX_PARTS, validKey } from '../state/bigPicture';
 import { isHex } from '../ui/colors';
 import { MAX_BOARD_PARTS, validView, type BoardView } from '../state/board';
 import { allowed, FILE_ERRORS, kindOf, MAX_LISTED, MAX_PICTURE_BYTES, sentMax, validEntry, validName, type FileEntry, type FileError } from '../state/files';
 
-// 5 (N4): a chat message can be a file. A page from before would drop a whole batch of
-// chat messages with one in it, so it is told to reload instead.
-// 6 (N10): the board. A page from before would show an empty middle while the GM thinks
-// everyone sees the board, so it is told to reload instead.
-// 7 (N11): files and notes. An older GM page would drop every file request, and the player's
-// files panel would wait in vain with no hint to reload, so pages are told to reload instead.
-// 8: seat files are local. Only legacy imports use the GM's file service.
-// 9: presence and an active session are independent. Never interpret idle as live play.
-// 11: the archive feed carries versioned music observations instead of inferred replays.
-// 12: a page whose invitation carries the GM's key greets the GM only after the GM's page proved it.
-//     An older GM page would never answer, and the player would wait with no hint to reload.
-//     The roster also names the streams of the GM's screen and music, and the GM's page vouches
-//     for the connections that carry them. An older page would show neither.
-//     A sent file waits for the receiver's answer, and files are backed up to the GM only.
-export const PROTOCOL = 12;
+// 13 requires the last ended session, confirmed seat switches, backup request IDs
+// and chat receipts during play. Invitation and storage formats are independent.
+export const PROTOCOL = 13;
 
 interface Base {
   /** Marks the message as ours; other SDK traffic on the channel is ignored. */
@@ -65,7 +53,7 @@ export interface PingMsg extends Base { t: 'ping' }
 
 /** Player to GM only: "let me in", with the secret from the link. */
 export interface HelloMsg extends Base {
-  t: 'hello'; visit?: string; resume?: number; key: string; name: string; guest?: string; chatReceipts?: true;
+  t: 'hello'; visit?: string; resume?: number; key: string; name: string; guest?: string;
   /** Display only. The recording key still determines admission. */
   show?: RecShow;
   who?: string;
@@ -92,10 +80,7 @@ export interface RosterSettings {
   /** Room quality set by the GM. Omitted values restore Auto. */
   quality?: Exclude<Quality, 'auto'>;
   audioQuality?: Exclude<AudioQuality, 'auto'>;
-  /** Recording pages get the call's quality, not the fixed recording quality (GM, 2026-12-18). An older page ignores it and sends them the best. */
-  recCall?: true;
-  /** Fixed lower presets. Keep the existing recCall flag for older peers. */
-  recQuality?: 'balanced' | 'low';
+  recQuality?: Exclude<RecordingQuality, 'best'>;
   priority?: Priority;
   /** The GM reads private messages between players (N9): every chat says so. */
   showPrivate?: true;
@@ -105,9 +90,7 @@ export interface RosterSettings {
 
 /** GM to everyone: who is at the table, and when the session started. */
 export interface RosterMsg extends Base, RosterSettings {
-  /** Only request receipts from pages that advertise them. */
-  chatReceipts?: true;
-  t: 'roster'; startedAt: number | null; closed?: number; closedAt?: number; gmName: string; people: RosterEntry[];
+  t: 'roster'; startedAt: number | null; closed: number; closedAt?: number; gmName: string; people: RosterEntry[];
   /** The GM is sharing a screen: fetch the stream `screenFeed` and show it. */
   screen?: boolean;
   /** The stream ID of this screen share (rtc/feeds.ts). Always with `screen`. */
@@ -151,7 +134,7 @@ export interface GmProofMsg extends Base { t: 'gmProof'; nonce: string; signatur
 /** The GM's page vouches for the connection that carries its screen or music: that connection said this token (rtc/feeds.ts). */
 export interface FeedMsg extends Base { t: 'feed'; kind: FeedKind; token: string }
 export interface TableState { startedAt: number | null; closed: number; gmAt: number }
-export interface PresenceMsg extends Base, TableState { t: 'presence'; name: string; chatReceipts?: true }
+export interface PresenceMsg extends Base, TableState { t: 'presence'; name: string }
 /** Period is the session start time, or the negative of the last session ID between games. */
 export interface TableChatMsg extends Base { t: 'tableChat'; period: number; items: ChatItem[]; history?: true; receipt?: number }
 /** Acknowledges one already filtered batch on this connection, never a request to roll. */
@@ -392,7 +375,8 @@ export function parse(data: unknown): Parsed {
         p && typeof p === 'object' && typeof (p as RosterEntry).id === 'string'
         && typeof (p as RosterEntry).name === 'string'
         && ((p as RosterEntry).role === 'player' || (p as RosterEntry).role === 'watch'));
-      if (!good || (d.startedAt !== null && !time(d.startedAt)) || (d.closed !== undefined && !time(d.closed))
+      if (!good || (d.startedAt !== null && !time(d.startedAt)) || !time(d.closed)
+        || (typeof d.startedAt === 'number' && d.startedAt <= (d.closed as number))
         || (d.closedAt !== undefined && !time(d.closedAt)) || typeof d.gmName !== 'string') {
         return { ok: false, reason: 'malformed' };
       }
@@ -416,8 +400,7 @@ export function parse(data: unknown): Parsed {
       if (audioQuality(d.audioQuality) === 'auto') delete d.audioQuality;
       if (priority(d.priority) === 'proportional') delete d.priority;
       if (!channelId(d.relay)) delete d.relay;
-      if (d.recCall !== true) delete d.recCall;
-      if (d.recCall || (d.recQuality !== 'balanced' && d.recQuality !== 'low')) delete d.recQuality;
+      if (d.recQuality !== 'call' && d.recQuality !== 'balanced' && d.recQuality !== 'low') delete d.recQuality;
       if (d.boardHidden !== true || d.screen) delete d.boardHidden;
       if (d.board !== true || d.screen || d.boardHidden) delete d.board;
       if (!d.board || typeof d.boardId !== 'string' || d.boardId.length !== 36) delete d.boardId;

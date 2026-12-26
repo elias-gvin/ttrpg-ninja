@@ -6,6 +6,8 @@
 
 ## I cannot join or use my camera
 
+If the table reports a version mismatch, save drafts and reload the older tab. Try the same invitation again. If you were switching devices, keep the first device at the table until the switch succeeds. For an outdated OBS Browser source, refresh it between recordings.
+
 Check that you have the latest personal link for your seat. Guests and spectators wait for the session, and GM approval may be enabled. An already open seat may ask you to confirm takeover. If camera or mic permission is denied, use your browser's site controls to change it, then reload. Use HTTPS for a remote game. A loopback link works only on the host computer.
 
 If the table says **The GM's page could not be confirmed with your invitation**, the page that answers as the GM does not hold this game's key. If it stays after the GM has joined, ask the GM for a new link. As GM, this happens when `game.json` came back from an old backup or was repaired by hand and lost its keys. A link that opens **This invitation is incomplete** was cut short on the way. Copy the whole link again. [Move a game to another machine](game-master.md#move-a-game-to-another-machine)
@@ -27,7 +29,7 @@ Ask a player to check their local music mute and **Low bandwidth mode**. As GM, 
 
 ## A board or personal file is missing
 
-Wait for the GM to reconnect if a board image or a chat attachment is still being fetched. If a folder is unavailable, restore the original folder permission. Save or download a board recovery draft or unsaved note text before reloading or clearing site data. On a new device, open **Files & Storage** and choose **Restore all my files** while the GM is at the table. In **Low bandwidth mode** nothing is backed up until you choose **Back up now**. [Files and backup](files.md#back-up-to-the-gm)
+Wait for the GM to reconnect if a board image or a chat attachment is still being fetched. If a folder is unavailable, restore the original folder permission. Save or download a board recovery draft or unsaved note text before reloading or clearing site data. On a new device, open **Files → Recover files** and restore the missing files while the GM is at the table. In **Low bandwidth mode** nothing is backed up until you choose **Back up now**. [Files and backup](files.md#back-up-to-the-gm)
 
 ## Report a problem
 

@@ -181,6 +181,9 @@ describe('folders and games saved by a newer app', () => {
     // A key damaged by a repair by hand counts as lost. It must not stop the whole list from opening.
     const damaged = await store.addGame(JSON.stringify({ ...desk.saved(made.id), id: 'damaged-key', access: {} })) as Game;
     expect([damaged.access?.pin.length, !!damaged.rekeyed]).toEqual([87, true]);
+    const blank = await store.addGame(JSON.stringify({ ...added, id: 'blank', access: { ...added.access, privateKey: ' ' } })) as Game;
+    expect(blank.rekeyed).toBeTruthy();
+    expect(saved('blank').access?.privateKey.trim()).toBeTruthy();
     for (const text of ['', 'not json', '{}', JSON.stringify({ ...made, id: '../x' }), JSON.stringify({ ...made, players: 'none' })]) {
       await expect(store.addGame(text)).rejects.toThrow('not a game.json');
     }

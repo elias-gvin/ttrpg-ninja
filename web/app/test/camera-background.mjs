@@ -220,10 +220,13 @@ try {
   await page.evaluate(async () => {
     window.writes = 0;
     (await import('/test/camera-background.jsx')).setup(300, 150, {
-      filesReachable: true, localFileScope: 'test', fileList: async () => [],
-      saveLocalPicture: () => {
-        window.writes++;
-        return new Promise(resolve => { window.finishWrite = () => resolve({ name: 'room (2).png' }); });
+      filesReachable: true, localFileScope: 'test',
+      workspace: {
+        fileList: async () => [],
+        saveLocalPicture: () => {
+          window.writes++;
+          return new Promise(resolve => { window.finishWrite = () => resolve({ name: 'room (2).png' }); });
+        },
       },
     });
   });

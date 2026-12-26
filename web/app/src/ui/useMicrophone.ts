@@ -6,142 +6,114 @@ import type { JoinResult } from './JoinScreen';
 /** Own the device track and the optional threshold filter together. The SDK
  * stops replaced tracks, so the filter needs a separate input while starting. */
 export function useMicrophone(room: Room, joined: JoinResult, changed: () => void) {
-  const stream = joined.stream;
+  const raw = useRef<MediaStreamTrack | undefined>(joined.stream.getAudioTracks()[0]);
+  const gate = useRef<MicGate | null>(null);
   const waiting = useRef<AbortController | null>(null);
+  const enabled = useRef(joined.micOn);
   const closed = useRef(false);
-  const generation = useRef(0);
   const switching = useRef<Promise<void>>(Promise.resolve());
-  /** The device and clean-up setting asked for last; the device stays unset until one is picked here. */
-  const wanted = useRef<{ deviceId?: string; clean: boolean } | null>(null);
-  // The microphone as the device gives it: what the level bar and the speaking outline
-  // listen to. Without a sensitivity threshold this is also the track that is sent. With
-  // one, the gate's track is sent, and this is the gate's own feed.
-  const rawMic = useRef<MediaStreamTrack | undefined>(stream.getAudioTracks()[0]);
-  const gateRef = useRef<MicGate | null>(null);
-  /** True once the gate's track is the one being sent. */
-  const gateLive = useRef(false);
-  const micOnRef = useRef(joined.micOn);
 
-  /** Turn the sensitivity threshold on (a level), change it, or off (undefined). */
-  const applyGate = async (level: number | undefined) => {
-    if (closed.current) return;
-    const run = ++generation.current;
-    const had = gateRef.current;
+  // Device, cleanup and gate changes share one sender. Mute never waits in this queue.
+  function enqueue(change: () => Promise<void>) {
+    const next = switching.current.then(() => closed.current ? undefined : change());
+    switching.current = next.catch(() => undefined);
+    return next;
+  }
+
+  async function publish(previous: MediaStreamTrack | undefined, track: MediaStreamTrack) {
+    track.enabled = false;
+    try { await room.replaceTrack(previous, track); }
+    catch (e) { track.stop(); throw e; }
+    if (closed.current) { track.stop(); return false; }
+    track.enabled = enabled.current;
+    return true;
+  }
+
+  async function activate(g: MicGate) {
+    if (gate.current !== g || raw.current === g.feed) return;
+    try {
+      if (!await publish(raw.current, g.track)) return;
+    } catch (e) {
+      gate.current = null;
+      g.close();
+      throw e;
+    }
+    g.feed.enabled = enabled.current;
+    raw.current = g.feed;
+    changed();
+  }
+
+  async function changeGate(level: number | undefined) {
+    const had = gate.current;
     if (level === undefined) {
       if (!had) return;
-      waiting.current?.abort();
-      gateRef.current = null;
-      if (gateLive.current) {
-        gateLive.current = false;
-        // Back to the plain microphone. The gate's feed dies with the gate, so send a clone of it.
+      if (raw.current === had.feed) {
         const plain = had.feed.clone();
-        plain.enabled = micOnRef.current;
-        await room.replaceTrack(had.track, plain);
-        rawMic.current = plain;
+        if (!await publish(had.track, plain)) return;
+        raw.current = plain;
       }
+      waiting.current?.abort();
+      gate.current = null;
       had.close();
       changed();
       return;
     }
     if (had) return had.setThreshold(level);
-    const sent = rawMic.current;
-    if (!sent) return;
-    // The gate listens to its own clone: the SDK stops the track that was sent before
-    // when another takes its place, and the microphone must stay open.
-    const feed = sent.clone();
-    feed.enabled = true;
+    if (!raw.current) return;
+    const feed = raw.current.clone();
     let g: MicGate;
-    try {
-      g = await MicGate.create(feed, level);
-    } catch (err) {
-      feed.stop();
-      throw err;
-    }
-    if (generation.current !== run || rawMic.current !== sent) return g.close();
-    gateRef.current = g;
-    const swap = async () => {
-      const now = rawMic.current;
-      if (gateRef.current !== g || gateLive.current || !now) return;
-      gateLive.current = true;
-      g.track.enabled = micOnRef.current;
-      g.feed.enabled = micOnRef.current;
-      rawMic.current = g.feed;
-      await room.replaceTrack(now, g.track);
-      changed();
-    };
-    if (g.running) return swap();
-    // A freshly reloaded page: the browser holds the sound engine back until a click.
-    // Until then the plain microphone keeps going out, so nobody goes silent.
-    const onClick = async () => {
-      if (gateRef.current !== g) return window.removeEventListener('pointerdown', onClick);
-      if (await g.resume()) {
-        window.removeEventListener('pointerdown', onClick);
-        await swap();
-      }
-    };
-    waiting.current = new AbortController();
-    window.addEventListener('pointerdown', onClick, { signal: waiting.current.signal });
-  };
-  /**
-   * Open the microphone again, with another device or another clean-up setting, and put it
-   * where the old one was. One switch at a time, and each opens what is wanted when it runs:
-   * a slow device opening late, or a clean-up toggle pressed meanwhile, must not bring back
-   * the microphone chosen before.
-   */
-  const replaceMic = (change: { deviceId?: string; clean: boolean }) => {
-    wanted.current = { ...wanted.current, ...change };
-    const next = switching.current.catch(() => undefined).then(async () => {
-      if (closed.current) return;
-      const want = wanted.current!;
-      try {
-        await openMic(want.deviceId ?? rawMic.current?.getSettings().deviceId, want.clean);
-      } catch (error) {
-        // A device that did not open is not wanted any more: the next switch starts from the one that works.
-        if (wanted.current === want) wanted.current = { clean: want.clean };
-        throw error;
-      }
-    });
-    switching.current = next;
-    return next;
-  };
-  const openMic = async (deviceId: string | undefined, clean: boolean) => {
-    const track = await openTrack('audio', deviceId, clean);
+    try { g = await MicGate.create(feed, level); }
+    catch (err) { feed.stop(); throw err; }
+    if (closed.current) return g.close();
+    gate.current = g;
+    if (g.running) return activate(g);
+
+    // A reloaded page may need a click to start its audio engine. Keep sending
+    // the plain mic until then. Resume directly in the gesture, queue only the swap.
+    const controller = waiting.current = new AbortController();
+    window.addEventListener('pointerdown', async () => {
+      if (!await g.resume()) return;
+      controller.abort();
+      await enqueue(() => activate(g)).catch(() => undefined);
+    }, { signal: controller.signal });
+  }
+
+  async function openMic(deviceId: string | undefined, clean: boolean) {
+    const track = await openTrack('audio', deviceId ?? raw.current?.getSettings().deviceId, clean);
     if (closed.current) return track.stop();
-    track.enabled = micOnRef.current;
-    const gateNow = gateRef.current;
-    if (gateNow && gateLive.current) {
-      // The gate's track stays the one that is sent; only what it listens to changes.
-      gateNow.setSource(track);
+    const g = gate.current;
+    if (g && raw.current === g.feed) {
+      track.enabled = enabled.current;
+      g.setSource(track);
     } else {
-      try { await room.replaceTrack(rawMic.current, track); }
-      catch (error) { track.stop(); throw error; }
-      if (closed.current) return track.stop();
-      if (gateNow) {
-        // The gate is waiting for a click before it takes over: let it listen to the new microphone.
-        const feed = track.clone();
-        feed.enabled = true;
-        gateNow.setSource(feed);
-      }
+      if (!await publish(raw.current, track)) return;
+      g?.setSource(track.clone());
     }
-    rawMic.current = track;
-  };
+    raw.current = track;
+  }
 
   function close() {
     if (closed.current) return;
     closed.current = true;
-    generation.current++;
     waiting.current?.abort();
-    rawMic.current?.stop();
-    gateRef.current?.close();
-    gateRef.current = null;
+    raw.current?.stop();
+    gate.current?.close();
+    gate.current = null;
   }
 
   return {
-    close, applyGate, replace: replaceMic, raw: rawMic.current,
-    sent: gateLive.current ? gateRef.current?.track : rawMic.current,
-    setEnabled(enabled: boolean) {
-      micOnRef.current = enabled;
-      if (rawMic.current) rawMic.current.enabled = enabled;
+    close, raw: raw.current,
+    sent: gate.current && raw.current === gate.current.feed ? gate.current.track : raw.current,
+    applyGate: (level: number | undefined) => enqueue(() => changeGate(level)),
+    replace: ({ deviceId, clean }: { deviceId?: string; clean: boolean }) => enqueue(() => openMic(deviceId, clean)),
+    setEnabled(on: boolean) {
+      enabled.current = on;
+      if (raw.current) raw.current.enabled = on;
+      const g = gate.current;
+      if (g) {
+        g.feed.enabled = on;
+        if (raw.current === g.feed) g.track.enabled = on;
+      }
     },
   };
 }

@@ -84,7 +84,7 @@ export function CameraPreview(props: Props) {
       if (selection.stored) remember(files, selection.stored);
       else if (save) {
         setOperation('saving');
-        try { remember(files, await selection.save(files)); }
+        try { remember(files, await selection.save(files.workspace)); }
         catch (reason) {
           const message = 'Background applied, but the picture was not saved. ' + pictureError(reason);
           if (box.current?.open) setApplyProblem(message);

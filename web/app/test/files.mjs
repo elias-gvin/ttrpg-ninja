@@ -537,11 +537,15 @@ try {
       await out.write('Legacy note');
       await out.close();
     }, annId);
+    await click(ann, '[data-act=file-settings]');
+    await until('advanced settings', () => has(ann, '[data-files-advanced] summary'));
+    await click(ann, '[data-files-advanced] summary');
     await until('legacy import', () => has(ann, '[data-act=files-legacy]'));
     await click(ann, '[data-act=files-legacy]');
     await until('available legacy note', () => has(ann, '[data-import-file="Old.md"]'));
     await click(ann, '[data-import-file="Old.md"]');
     await until('imported note on disk', async () => Object.values(await folderFiles(ann, '/Old.md')).includes('Legacy note'));
+    await openFiles(ann);
     await changeLocalNote(ann, 'Old.md', 'Edited locally');
     if (!Object.values(await folderFiles(gm, `files/${annId}/Old.md`)).includes('Legacy note')) throw new Error('legacy original was changed');
   });

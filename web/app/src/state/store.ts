@@ -1,3 +1,4 @@
+import { removeUnchanged, writeBlob } from './fileIO';
 // The GM's storage folder: plain files on the GM's machine, through Chromium's File
 // System Access API.
 //
@@ -481,19 +482,21 @@ export class Store {
   }
 
   /**
-   * "Open folder" (GM, 2026-12-18): the system's file dialog, opened at a person's folder.
+   * "Open folder" (GM, 2026-12-18): the system's file dialog, opened at a person's folder or the campaign root.
    * A web page cannot start the file manager itself; this dialog is what a page can open,
    * and it shows the folder as it is on disk. The folder is made if it is not there yet.
    * Files picked in the dialog are given back, for the caller to add; none when it is closed.
    */
-  async showFolder(gameId: string, person: string): Promise<File[]> {
+  async showFolder(gameId: string, person?: string): Promise<File[]> {
     this.guard(gameId);
-    const dir = (await this.filesDir(gameId, person, true))!;
+    const dir = person === undefined
+      ? await (await this.root.getDirectoryHandle('games')).getDirectoryHandle(gameId)
+      : (await this.filesDir(gameId, person, true))!;
     const pick = (window as unknown as { showOpenFilePicker?: (o: unknown) => Promise<FileSystemFileHandle[]> }).showOpenFilePicker;
     if (!pick) throw new Error('This browser cannot open a folder from a page.');
     try {
       const picked = await pick({ startIn: dir, multiple: true });
-      return await Promise.all(picked.map((h) => h.getFile()));
+      return person === undefined ? [] : await Promise.all(picked.map((h) => h.getFile()));
     } catch (e) {
       if ((e as DOMException).name === 'AbortError') return [];
       throw e;
@@ -530,11 +533,8 @@ export class Store {
     if (!validName(name)) throw new Error('not a file name');
     return this.inTurn(async () => {
       const dir = (await this.filesDir(gameId, person, true))!;
-      const handle = await dir.getFileHandle(name, { create: true });
-      const w = await handle.createWritable();
-      await w.write(blob);
-      await w.close();
-      const f = await handle.getFile();
+      await NoteVersions.prepareName(dir, name);
+      const f = await writeBlob(dir, name, blob);
       return { name, bytes: f.size, at: f.lastModified };
     });
   }
@@ -549,17 +549,15 @@ export class Store {
     if (!validName(from) || !validName(to)) throw new Error('not a file name');
     return this.inTurn(async () => {
       const dir = (await this.filesDir(gameId, person, true))!;
+      await NoteVersions.prepareName(dir, to);
       const copy = async (a: string, b: string) => {
         const data = await (await dir.getFileHandle(a)).getFile();
-        const handle = await dir.getFileHandle(b, { create: true });
-        const w = await handle.createWritable();
-        await w.write(data);
-        await w.close();
-        await dir.removeEntry(a);
-        return handle.getFile();
+        const saved = await writeBlob(dir, b, data);
+        await removeUnchanged(dir, a, data);
+        return saved;
       };
       if (sameName(from, to)) {
-        const tmp = `rename-${Date.now()}.tmp`;
+        const tmp = `rename-${crypto.randomUUID()}.tmp`;
         await copy(from, tmp);
         const f = await copy(tmp, to);
         return { name: to, bytes: f.size, at: f.lastModified };
@@ -588,10 +586,8 @@ export class Store {
       const bin = await (await game.getDirectoryHandle('removed-files', { create: true })).getDirectoryHandle(person, { create: true });
       const stamp = new Date().toISOString().slice(0, 23).replace(/[:.]/g, '-');
       const kept = `${stamp} ${String(++this.removedSeq % 1000).padStart(3, '0')} ${name}`;
-      const w = await (await bin.getFileHandle(kept, { create: true })).createWritable();
-      await w.write(data);
-      await w.close();
-      await dir.removeEntry(name);
+      await writeBlob(bin, kept, data);
+      await removeUnchanged(dir, name, data);
       if (person !== GM_FILES) await trimBin(bin, kept);
     });
   }
@@ -665,7 +661,8 @@ export class Store {
 function fromDisk(game: Game): Game {
   const current = normalize(game);
   const a = current.access as Partial<NonNullable<Game['access']>> | undefined;
-  const whole = !!a && typeof a.pin === 'string' && typeof a.privateKey === 'string' && Array.isArray(a.rules)
+  const whole = !!a && typeof a.pin === 'string' && a.pin.trim()
+    && typeof a.privateKey === 'string' && a.privateKey.trim() && Array.isArray(a.rules)
     && !!a.secrets && typeof a.secrets === 'object';
   if (!whole) {
     delete current.access;
