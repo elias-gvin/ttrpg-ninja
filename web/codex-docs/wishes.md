@@ -226,6 +226,8 @@ These rows preserve the later conversation, including changes to older wishes. L
 | 12 | A file the GM’s page refuses is skipped and named. It does not stop the files after it. | Confirmed | Fault found while reading the old rules. |
 | 13 | The GM’s own files have no backup. The no-backup note stays for the GM. | Fact | Nobody stores copies for the GM. F15 is the answer. |
 | 14 | The limit is 100 MB and 100 files per seat by default. The GM can change it. | GM | It is enough once dead files stop counting. The GM sees the use under rule 3 and owns the disk. |
+| 15 | The GM’s machine keeps one previous version of each backed-up file, without asking. The player sees it only as one action, **Restore the version from before the last change**. | GM | A bad edit must not destroy the good copy. One version and one button keep the player’s flow free of choices. |
+| 16 | A phone has no backup switch of its own. Backup follows **Low bandwidth mode**: off means it runs by itself, on means it waits for **Back up now**. | GM | Players already know this switch. A browser cannot reliably tell a page that it is on mobile data. |
 
 **Considered and dropped**
 

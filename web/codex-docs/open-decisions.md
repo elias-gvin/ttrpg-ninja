@@ -13,7 +13,7 @@ Nothing here is decided by this page. Write the answer under each item. Then mov
 | 3 | Who is “the group” | No | Built on `feat/gm-check-shared-links` |
 | 4 | Updates come from the development site | Before the first stable release | Reminder |
 | 5 | The release flow was never run | Before the first stable release | Reminder |
-| 6 | Storage rules for copies | Two details | Mostly settled on 26 December |
+| 6 | Storage rules for copies | No | Answered on 26 December |
 | 7 | A game that lost its key | No | Answered on 26 December: a warning |
 
 Each recommendation below is the reviewer’s. It is a proposal.
@@ -130,7 +130,7 @@ Proposed rule: a flag may be on at the development site to be tried. Before a re
 
 **Recommendation.** Keep one previous version. On a phone, back up by itself only outside Low bandwidth mode, as today.
 
-**Your answer:**
+**Your answer:** Agreed to both, because they add no choice for the player (GM, 26 December 2026). They are rules 15 and 16 of [F17](wishes.md#file-backup-from-peer-sync-to-backup-to-the-gm).
 
 ## 7. A game that lost its key
 
