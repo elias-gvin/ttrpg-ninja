@@ -74,6 +74,15 @@ export class FileWorkspace {
     return r.entry;
   }
 
+  /**
+   * Puts these bytes in place of an existing file, whatever it holds now: the user chose
+   * them over what is there. A note's replaced text stays in its history.
+   */
+  async fileReplace(name: string, blob: Blob): Promise<FileEntry> {
+    const { entry } = await this.fileRead(name);
+    return this.fileWrite(name, blob, entry.at, true);
+  }
+
   dismissHistoryWarning() {
     this.historyWarning = '';
     this.changed();

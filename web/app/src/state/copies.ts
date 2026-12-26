@@ -49,10 +49,10 @@ export class Copies {
   /** Offers this page said no to (sender and copy), kept while the page is open. */
   private refused = new Set<string>();
 
-  /** Files sent to this page that wait for its answer. */
+  /** Files sent to this page that wait for its answer. `away`: the sender left, so the file cannot come now. */
   get offers() {
     return [...this.incoming].filter(([, job]) => !job.accepted).map(([from, job]) => ({
-      from, id: job.id, name: job.name, bytes: job.bytes,
+      from, id: job.id, name: job.name, bytes: job.bytes, away: !this.io.online(from),
     }));
   }
   accept(from: string, id: string) {

@@ -140,7 +140,9 @@ export function Outbox({ session }: { session: Session }) {
       {copies.offers.map(c => <div key={c.id} className="file-options copy-offer" data-copy-offer={c.name}>
         <span><b>{people.find(p => p.id === c.from)?.name ?? 'Someone at the table'}</b> sent you {c.name} · {sizeText(c.bytes)}</span>
         <div>
-          <button className="primary" data-act="copy-accept" onClick={() => copies.accept(c.from, c.id)}>Accept</button>{' '}
+          <button className="primary" data-act="copy-accept" disabled={c.away}
+            title={c.away ? 'The sender left the table. The file is offered again when they are back.' : undefined}
+            onClick={() => copies.accept(c.from, c.id)}>Accept</button>{' '}
           <button className="quiet" data-act="copy-reject" onClick={() => copies.reject(c.from, c.id)}>Reject</button>
         </div>
       </div>)}

@@ -32,11 +32,12 @@ The same place shows what the backup did:
 - A file that is too large, or not a note, picture or PDF, is not backed up and is named. So is a file the GM has no room for, and a file whose name the backup already has in other capital letters (`sheet.md` beside `Sheet.md`). By default the GM keeps up to 100 MB and 100 files for each seat.
 - **In Low bandwidth mode** nothing is sent until you choose **Back up now**.
 - **On a new device**, open your personal link, choose where your files live, and choose **Restore all my files**. The same is offered after you choose another folder on the same device.
-- **A file you deleted** stays in the backup for 30 days. Open **Deleted files** to restore it.
+- **A file you deleted** stays in the backup for 30 days. Open **Deleted files** to restore it. The backup keeps the last 100 deleted files of a seat.
 - **Earlier versions** keeps one version from before the last change of each file. **Restore the version from before the last change** brings it back as a separate file.
 - **A file that differs** here and in the backup is never decided for you. This happens when you changed it on two devices. Choose **Keep mine**, **Keep the other** or **Keep both**. The newer one is marked.
+- **Two devices are not kept the same.** The app never deletes a file on a device by itself. If you delete a file on your phone, your laptop still has its own copy and backs it up again the next time it is at the table.
 
-As a GM, see who backs up and how much under **Game settings → Files & Storage → Backups of players’ files**. There you can stop taking backups or change the room for each seat. The files are in `games/<game>/backups/`, one folder per seat. The app does not open them.
+As a GM, see who backs up and how much under **Game settings → Files & Storage → Backups of players’ files**. There you can stop taking backups or change the room for each seat. The files are in `games/<game>/backups/`, one folder per seat. The app does not open them. Earlier versions and deleted files take disk space on top of that room. Old deleted files are cleared when their player next sits down, so the folder of a player who left the game stays until you delete it.
 
 A phone or a browser without a folder can also save everything as one file: see [Export all files](#save-personal-files).
 

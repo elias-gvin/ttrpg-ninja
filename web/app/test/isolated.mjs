@@ -286,8 +286,19 @@ try {
     async () => page.evaluate(async () => (await ann.fileList()).some(f => f.name === 'Backed.md') && (await ann.fileRead('Backed.md')).blob.text().then(t => t === 'v2')),
     'the deleted file comes back');
   await step(() => ann.fileDelete('Backed.md'), async () => await backed('', 'Backed.md') === null, 'and is set aside again');
+  // The backup holds another version than this device, as after an edit on a second device. Nothing
+  // is decided until the player answers, and "Keep the other" then replaces the file here.
+  const local = name => page.evaluate(async name => (await ann.fileRead(name)).blob.text(), name);
+  await step(() => ann.fileWrite('Twice.md', new Blob(['mine'])), async () => await backed('', 'Twice.md') === 'mine', 'a second file goes up');
+  await page.evaluate(id => gmBackups.write(id, '', 'Twice.md', new Blob(['from the other device'])), annId);
+  await step(() => {}, () => page.evaluate(() => ann.backup.conflicts.some(c => c.name === 'Twice.md')), 'the difference is asked about');
+  assert.deepEqual([await local('Twice.md'), await backed('', 'Twice.md')], ['mine', 'from the other device']);
+  await page.evaluate(() => ann.backup.keep('Twice.md', 'theirs'));
+  await page.waitForFunction(() => !ann.backup.busy && !ann.backup.conflicts.length, { timeout: 12000 });
+  assert.deepEqual([await page.evaluate(() => ann.backup.error), await local('Twice.md')], ['', 'from the other device']);
+  await step(() => ann.fileDelete('Twice.md'), async () => await backed('', 'Twice.md') === null, 'the second file is set aside');
   assert.equal(await page.evaluate(() => ann.backup.error), '');
-  console.log('A player’s files are backed up to the GM’s game folder as ordinary files, with an earlier version and deleted files kept.');
+  console.log('A player’s files are backed up to the GM’s game folder as ordinary files, with an earlier version and deleted files kept. Keep the other replaces the file here.');
   await page.click('[data-act=file-back]');
   const press = async act => (await page.waitForSelector(`[data-act="${act}"]:enabled`, { visible: true })).click();
   const sheet = () => page.evaluate(async () => (await ann.fileRead('Sheet.md')).blob.text());

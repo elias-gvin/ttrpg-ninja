@@ -229,6 +229,18 @@ These rows preserve the later conversation, including changes to older wishes. L
 | 15 | The GM’s machine keeps one previous version of each backed-up file, without asking. The player sees it only as one action, **Restore the version from before the last change**. | GM | A bad edit must not destroy the good copy. One version and one button keep the player’s flow free of choices. |
 | 16 | A phone has no backup switch of its own. Backup follows **Low bandwidth mode**: off means it runs by itself, on means it waits for **Back up now**. | GM | Players already know this switch. A browser cannot reliably tell a page that it is on mobile data. |
 
+**Known limits of what is built** (26 December 2026, after an independent review)
+
+| Limit | Example | Why it stays |
+| --- | --- | --- |
+| The limit of a seat counts its files as they are now. Earlier versions and deleted files take disk space on top of it. | With the default 100 MB and 100 files, one seat can take about 740 MB at worst: 100 MB of files, 100 earlier versions and 100 deleted files of up to 3.2 MB each. | It is bounded, and the GM’s panel and the guide say so. Counting them in the limit would make a full backup refuse an ordinary edit. |
+| At most 100 deleted files are kept per seat. The oldest goes first. A rename counts as a deletion and a new file. | Ann renames 120 files in one evening. The 20 oldest deleted copies are gone before their 30 days. | A cap keeps the folder bounded. The guide says it. |
+| Deleted files past their 30 days are cleared when that seat next talks to the GM’s page. | A player leaves the game. Their backup folder stays until the GM deletes it. | The GM owns the folder, and the app never deletes a whole seat’s backup by itself. |
+| Two devices of one seat are not kept the same (F18 is parked). The app never deletes a file on a device. | Ann’s laptop has `Sheet.md` in an old state. On her phone she changes it and then deletes it. The laptop sits down and backs up its old copy as the live file, without a question. The phone’s last text is in **Deleted files** for 30 days. | A question is asked only when a live file of that name is in the backup. Asking here too needs the deletion to travel between devices, which is F18. |
+| A file that is on the device but too large, of another kind, or past 500 files is not backed up. What the backup already holds of it stays as it was. | A note grows past 200 kB. The page names it. The backup keeps its last smaller version. | The backup never takes “too large now” for “deleted”. |
+| The backup of a seat is listed again every two minutes, and at once when something changed on the device. | A change made on Ann’s phone shows on her laptop as a difference within two minutes. | A full listing every 15 seconds cost about 16 kbit/s for 100 files. |
+| The GM’s page checks names and sizes of backed-up files, not their content. | A changed page could store any bytes under a name like `map.png` in its own seat’s folder. | Behaviour inside one’s own seat is trusted (see the [trust rule](decisions.md)). It cannot reach another seat’s folder. |
+
 **Considered and dropped**
 
 | Idea | Why it was dropped |

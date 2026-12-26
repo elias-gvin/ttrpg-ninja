@@ -17,6 +17,16 @@ it('reserves names across local edits and concurrent restores even after a faile
   expect(contents).toEqual(['mine', 'first', 'second']);
 });
 
+it('replaces an existing file when the user chose the other version', async () => {
+  const host = new FilesHost(memoryDisk());
+  const files = new FileWorkspace(() => ({ host, who: 'p_1', gm: false }), () => {});
+  await files.fileWrite('Sheet.md', new Blob(['mine']));
+  await files.fileReplace('Sheet.md', new Blob(['theirs']));
+  expect(await (await files.fileRead('Sheet.md')).blob.text()).toBe('theirs');
+  expect((await files.fileList()).map(f => f.name)).toEqual(['Sheet.md']);
+  await expect(files.fileReplace('Absent.md', new Blob(['x']))).rejects.toMatchObject({ code: 'missing' });
+});
+
 it('a storage switch waits for read-back verification and cannot redirect a pending copy', async () => {
   const old = memoryDisk();
   const next = memoryDisk();

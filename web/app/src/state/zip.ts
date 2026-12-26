@@ -1,5 +1,6 @@
 // A ZIP archive without compression: enough to hand a folder over as one file on any
-// device, a phone included. Sizes stay far below the 4 GB limit of the plain format.
+// device, a phone included. The plain format holds up to 65,535 files and 4 GB: more is
+// refused in words, never written as a broken archive.
 
 const table = Uint32Array.from({ length: 256 }, (_, n) => {
   let c = n;
@@ -29,13 +30,19 @@ export interface ZipEntry {
   at: number;
 }
 
+const MOST_ENTRIES = 0xffff;
+const MOST_BYTES = 0xffffffff;
+const tooMuch = () => new Error('Too many or too large files for one archive. Copy the folder itself.');
+
 export async function zip(entries: ZipEntry[]): Promise<Blob> {
+  if (entries.length > MOST_ENTRIES) throw tooMuch();
   const parts: BlobPart[] = [];
   const directory: BlobPart[] = [];
   let offset = 0;
   let size = 0;
   for (const entry of entries) {
     const name = new TextEncoder().encode(entry.path);
+    if (name.length > 0xffff || offset + size + entry.blob.size > MOST_BYTES - 0x20000) throw tooMuch();
     const data = new Uint8Array(await entry.blob.arrayBuffer());
     const [time, date] = dosTime(entry.at);
     // Shared by the local header and the directory: version 2.0, UTF-8 names, stored.

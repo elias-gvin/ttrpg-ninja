@@ -27,7 +27,7 @@ Ask a player to check their local music mute and **Low bandwidth mode**. As GM, 
 
 ## A board or personal file is missing
 
-Wait for the GM to reconnect if a board image or a chat attachment is still being fetched. If a folder is unavailable, restore the original folder permission. Save or download a board recovery draft or unsaved note text before reloading or clearing site data. For a new device, look for a confirmed replica and check whether **Low bandwidth mode** paused automatic sync. [File storage and sync](files.md)
+Wait for the GM to reconnect if a board image or a chat attachment is still being fetched. If a folder is unavailable, restore the original folder permission. Save or download a board recovery draft or unsaved note text before reloading or clearing site data. On a new device, open **Files & Storage** and choose **Restore all my files** while the GM is at the table. In **Low bandwidth mode** nothing is backed up until you choose **Back up now**. [Files and backup](files.md#back-up-to-the-gm)
 
 ## Report a problem
 

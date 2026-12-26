@@ -29,3 +29,11 @@ it('makes an archive whose list of files matches its contents', async () => {
   }
   expect(at).toBe(end);
 });
+
+it('writes the checksum an unzip program expects, and refuses what the format cannot hold', async () => {
+  const bytes = new Uint8Array(await (await zip([{ path: 'a.md', blob: new Blob(['hello']), at: 0 }])).arrayBuffer());
+  // CRC-32 of "hello", in the local header.
+  expect(new DataView(bytes.buffer).getUint32(14, true)).toBe(0x3610a686);
+  const many = Array.from({ length: 65_536 }, (_, i) => ({ path: `${i}.md`, blob: new Blob([]), at: 0 }));
+  await expect(zip(many)).rejects.toThrow('Too many or too large files');
+});

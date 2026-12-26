@@ -54,6 +54,14 @@ import { LegacyFiles } from './legacyFiles';
 /** The chat line of "Break's over: call everyone back" (N5). */
 export const BELL_TEXT = "🔔 Break's over: back to the table, please!";
 const why = (err: unknown) => (err as Error)?.message || String(err ?? 'unknown reason');
+/** A file problem said in words a person can read, not as its code. */
+async function worded<T>(name: string, work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (e) {
+    throw e instanceof FileProblem ? new Error(errorText(e.code, name)) : e;
+  }
+}
 /** What the GM's page brings to a session. */
 export interface GmSide {
   /** The game as it is now; Game settings can change it while the table is open. */
@@ -273,18 +281,18 @@ export class Session {
         savingData: () => this.saveData,
         congested,
         list: () => this.fileList(),
-        read: async name => (await this.fileRead(name)).blob,
-        save: async (name, blob) => {
+        read: name => worded(name, async () => (await this.fileRead(name)).blob),
+        save: (name, blob) => worded(name, async () => {
           const entry = await this.workspace.saveCopy(name, blob);
           this.filesRevision++;
           this.emit();
           return entry.name;
-        },
-        replace: async (name, blob) => {
-          await this.fileWrite(name, blob, undefined, true);
+        }),
+        replace: (name, blob) => worded(name, async () => {
+          await this.workspace.fileReplace(name, blob);
           this.filesRevision++;
           this.emit();
-        },
+        }),
         send,
         changed: () => this.emit(),
       });
@@ -301,17 +309,12 @@ export class Session {
         online: id => !!this.seatConnection(id),
         ready: () => this.filesReachable && !this.personal?.busy,
         send: (id, msg) => this.sendBackground(id, msg),
-        save: async (name, blob) => {
-          try {
-            const saved = await this.workspace.saveCopy(name, blob);
-            this.lastCopy = saved.name;
-            this.filesRevision++;
-            this.emit();
-          } catch (e) {
-            if (e instanceof FileProblem) throw new Error(errorText(e.code, name));
-            throw e;
-          }
-        },
+        save: (name, blob) => worded(name, async () => {
+          const saved = await this.workspace.saveCopy(name, blob);
+          this.lastCopy = saved.name;
+          this.filesRevision++;
+          this.emit();
+        }),
         changed: () => this.emit(),
       });
     }

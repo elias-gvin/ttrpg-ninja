@@ -15,6 +15,8 @@ Nothing here is decided by this page. Write the answer under each item. Then mov
 | 5 | The release flow was never run | Before the first stable release | Reminder |
 | 6 | Storage rules for copies | No | Answered on 26 December |
 | 7 | A game that lost its key | No | Built: a warning in Game settings |
+| 8 | Old copies of other people’s files in players’ browsers | Yes | Open |
+| 9 | Backup on a link that cannot check the GM | Yes, before publishing | Open |
 
 Each recommendation below is the reviewer’s. It is a proposal.
 
@@ -157,3 +159,37 @@ Proposed rule: a flag may be on at the development site to be tried. Before a re
 The plain alternative costs less: back up the game folder, and after a disaster send new links, which takes a few minutes for a small group. The reviewer’s proposal stays A with B, and records “all keys from one recovery phrase” as a later wish if the GM wants it. If the GM meant something else, such as players typing a password to accept a new GM, that is choice C with a password and has the same weakness.
 
 **Your answer:** A warning is enough (GM, 26 December 2026). No password.
+
+## 8. Old copies of other people’s files in players’ browsers
+
+**In plain words.** The public site still runs peer sync. With it, a player’s browser keeps copies of other players’ files in its own hidden storage. Backup to the GM replaces peer sync, and its first rule is that players no longer store each other’s files. The new code does not read the old copies, and it does not delete them either.
+
+**Example.** Bob played three sessions on the public site. His browser holds a copy of Ann’s character sheet. After the update Bob’s page never shows or uses that copy, but it stays in his browser until he clears the site data.
+
+**Where it stands.** Open. Found by the independent review on 26 December 2026. Nothing is lost today, because nothing has been published.
+
+**What to decide.**
+
+- **A. Delete them at the update.** The first time the new app opens, it removes the old copies from that browser. One small change.
+- **B. Leave them.** They stay until the person clears the site data.
+
+**Recommendation.** A, but only after everyone’s own files are safe. A player whose device died may today have their only spare copy in another player’s browser, and only the old app can fetch it. So: publish the backup first, let each player sit down once so the GM’s folder has their files, and delete the old copies in the release after that.
+
+**Your answer:**
+
+## 9. Backup on a link that cannot check the GM
+
+**In plain words.** New personal links can check that the GM’s page is the real one (item 1). Links made before that cannot: they trust whoever sits on the GM’s place. The backup is on by default and sends a player’s files to “the GM”. On an old link, that is whoever holds the GM’s place.
+
+**Example.** Ann’s old link leaks into a public chat. A stranger with a changed page takes the GM’s place while the real GM is away. Bob, Lee and Ann sit down with their old links. Their pages back up all their files to the stranger, without a question.
+
+**Where it stands.** Open. Found by the independent review on 26 December 2026. The same stranger could already pose as the GM on old links, but until now nothing was sent to them by itself. Every link in players’ hands today is an old one.
+
+**What to decide.**
+
+- **A. Back up only to a GM that proved itself.** On an old link the page says: “To back up your files, ask the GM for a new personal link.” Everything else on the old link works as before. The GM sends new links once.
+- **B. Keep it as built.** Old links back up to whoever holds the GM’s place.
+
+**Recommendation.** A. It matches the reason for the checks: someone outside must not get in. The cost is one round of new links, which a game needs anyway to get the GM check.
+
+**Your answer:**

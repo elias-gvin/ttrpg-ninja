@@ -381,7 +381,8 @@ function AddGameFile(p: { onAdd: Props['onAddGame']; onAdded: () => void }) {
       if (await p.onAdd(text, replace) === 'exists') setAsking(text);
       else p.onAdded();
     } catch (e) {
-      setError((e as Error)?.message || String(e));
+      // A file with the right outline and broken parts fails deeper, with words meant for a programmer.
+      setError(e instanceof TypeError ? 'This file is not a game.json of this app.' : (e as Error)?.message || String(e));
     }
   };
   return (
@@ -621,7 +622,8 @@ function Backups(p: { game: Game; store: Store; readOnly: boolean; onSave: SaveG
     <p className="small dim">
       While you and a permanent player are both at the table, their files are copied to <code>games/{game.id}/backups/</code>, one folder per seat.
       They are ordinary files: you can read them in that folder. The app shows only who backs up and how much.
-      A deleted file is kept for 30 days, and one earlier version of each file is kept too. Your own files are not backed up.
+      A deleted file is kept for 30 days, up to 100 per seat, and one earlier version of each file is kept too.
+      Both take disk space on top of the room below. Your own files are not backed up.
     </p>
     <label><input type="checkbox" data-act="backups-take" checked={!game.backup?.off} disabled={p.readOnly}
       onChange={e => change({ off: e.target.checked ? undefined : true })} /> Take backups in this game</label>

@@ -115,7 +115,7 @@ vi.mock('../rtc/room', () => {
   return { Room: FakeRoom, __reset: () => rooms.clear() };
 });
 
-import { make, parse, PROTOCOL, type FeedMsg, type SayMsg, type ChatMsg, type GmProofMsg, type PresenceMsg, type RosterMsg } from '../protocol/messages';
+import { make, parse, PROTOCOL, type BackupMsg, type FeedMsg, type SayMsg, type ChatMsg, type GmProofMsg, type PresenceMsg, type RosterMsg } from '../protocol/messages';
 import * as roomModule from '../rtc/room';
 import { chatFromLog, upsert, PART_CHARS, type ChatImage, type ChatItem, type LogEvent } from './chat';
 import { prepareAccess } from './access';
@@ -125,6 +125,7 @@ import { CHECK_MS, EMPTY_MS, GM_AWAY_MS } from './tableClock';
 import { guestLink, newGame, newPlayer, playerLink, recordingLink, type Game } from './game';
 import { BELL_TEXT, FileProblem, MEDIA_TIMEOUT_MS, Session } from './session';
 import { memoryDisk, FilesHost } from './files';
+import { memoryBackups } from './backupFolder';
 
 const settle = () => new Promise((r) => setTimeout(r, 30));
 /** The stream name a page's screen share or music goes out under now. */
@@ -2442,6 +2443,58 @@ describe('one table across sessions', () => {
     expect([a.gmPresent, a.phase, a.canAskGm]).toEqual([true, 'in', true]);
     expect(a.visible().map(p => p.id)).toEqual([game.gmId]);
     expect(gm.roster.has(game.players[0].id)).toBe(true);
+  });
+
+  it('backs up only to the GM page that proved itself, and the GM takes backups only from a seat on its own connection', async () => {
+    const { seat } = await setup();
+    const a = seat(0);
+    const b = seat(1);
+    a.personal!.host = new FilesHost(memoryDisk());
+    const Bare = (roomModule as unknown as { Room: new (o: object) => {
+      join(): Promise<void>; leave(): Promise<void>; onMessage: (msg: { t: string }) => void;
+    } }).Room;
+    // Someone holds the GM's stream ID while the GM is away. Ann's files do not go there.
+    const impostor = new Bare({ room: game.room, id: game.gmId, name: 'Not the GM' });
+    const got: { t: string }[] = [];
+    impostor.onMessage = msg => got.push(msg);
+    await impostor.join();
+    await join(a, b);
+    await a.fileWrite('Sheet.md', new Blob(['# Ann']));
+    await discover(a, b);
+    a.backup!.now();
+    await settle();
+    expect(a.backup!.status).toBe('The backup runs while the GM is at the table.');
+    expect(got.length).toBeGreaterThan(0);
+    expect(got.some(m => m.t === 'backup')).toBe(false);
+    await impostor.leave();
+
+    const backups = memoryBackups();
+    const gm = new Session({
+      room: game.room, password: game.password, id: game.gmId, name: 'GM',
+      gm: { game: () => game, seen() {}, log() {}, files: memoryDisk(), backups },
+    });
+    const answers: { to?: string; op: string }[] = [];
+    const send = gm.room.trySend.bind(gm.room);
+    vi.spyOn(gm.room, 'trySend').mockImplementation((msg, uuid) => {
+      const m = msg as { t: string; op: string };
+      if (m.t === 'backup') answers.push({ to: uuid, op: m.op });
+      return send(msg, uuid);
+    });
+    await join(gm);
+    await discover(gm, a, b);
+    a.backup!.now();
+    await settle();
+    // Ann's page asked the proved GM what the backup holds, and was answered on her connection.
+    expect(answers).toContainEqual({ to: 'u-' + game.players[0].id, op: 'index' });
+    // Bob's changed page speaks in Ann's name on its own connection, and a page that is nobody asks too.
+    answers.length = 0;
+    const probe = (from: string) => make<BackupMsg>(from, { t: 'backup', op: 'probe' });
+    b.room.send(probe(game.players[0].id), 'u-' + game.gmId);
+    const stranger = new Bare({ room: game.room, id: 'p_stranger', name: 'Nobody' });
+    await stranger.join();
+    (stranger as unknown as { send(msg: unknown, uuid: string): void }).send(probe('p_stranger'), 'u-' + game.gmId);
+    await settle();
+    expect(answers).toEqual([]);
   });
 
   it('a second device takes a place only with the key of that place: a seat key, or the game key for the GM', async () => {

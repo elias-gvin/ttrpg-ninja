@@ -6,7 +6,7 @@
 // Both sides talk only over the connection the session checked: the player's page with the
 // GM it proved, the GM's page with a seat of the game.
 
-import { allowed, kindOf, sameName, sentMax, type FileEntry } from './files';
+import { MAX_LISTED, allowed, kindOf, sameName, sentMax, type FileEntry } from './files';
 import type { BackupArea, BackupFolder } from './backupFolder';
 import { LocalData } from './localData';
 import { Transfers, digest, validBlock, type Block } from './transfer';
@@ -52,10 +52,14 @@ export function cleanBackupSettings(s: unknown): BackupSettings | undefined {
   return Object.keys(out).length ? out : undefined;
 }
 
-const MAX_FILES = Math.max(...BACKUP_FILES);
+/** No setting gives a seat more files than this. */
+const MOST_FILES = Math.max(...BACKUP_FILES);
 const PAGE = 25;
+/** With nothing new on this device, the backup is listed again this often: another device may have changed it. */
+const RELIST_MS = 120_000;
 /** A deleted file stays in the backup this long. */
 export const KEEP_DELETED_MS = 30 * 86_400_000;
+/** And no more than this many per seat: the oldest goes first. */
 const MAX_DELETED = 100;
 
 const isHash = (x: unknown) => typeof x === 'string' && /^[a-f0-9]{64}$/.test(x);
@@ -70,7 +74,8 @@ const isVersion = (f: Version, keys = 4) => eligible(f) && isHash(f.hash) && Obj
 const isEntry = (f: Entry) => f?.state === undefined ? isVersion(f)
   : f.state === 'old' ? isVersion(f, 5)
   : f.state === 'gone' && Number.isSafeInteger(f.since) && isVersion(f, 6);
-const plain = ({ name, bytes, at, hash }: Version): Version => ({ name, bytes, at, hash });
+/** Only what travels: a kept file without the GM's own bookkeeping. */
+const versionOf = ({ name, bytes, at, hash }: Version): Version => ({ name, bytes, at, hash });
 
 export function validBackup(b: BackupBody): boolean {
   switch (b?.op) {
@@ -107,8 +112,8 @@ function readIndex(text: string | undefined): Index {
     const kept = (list: unknown): Kept[] => !Array.isArray(list) ? []
       : (list as Kept[]).filter(f => eligible(f) && isHash(f.hash) && Number.isFinite(f.disk));
     return {
-      files: kept(raw.files).slice(0, MAX_FILES),
-      previous: kept(raw.previous).slice(0, MAX_FILES),
+      files: kept(raw.files).slice(0, MOST_FILES),
+      previous: kept(raw.previous).slice(0, MOST_FILES),
       deleted: (kept(raw.deleted) as Gone[]).filter(f => Number.isSafeInteger(f.since) && typeof f.file === 'string').slice(0, MAX_DELETED),
       last: Number.isFinite(raw.last) ? raw.last : undefined,
     };
@@ -200,20 +205,31 @@ export class BackupHost {
     this.io.changed?.();
   }
 
-  private list(seat: string, index: Index) {
+  /** A page goes out when the connection has room for it. A listing with a hole is of no use to the seat. */
+  private async page(seat: string, body: BackupBody) {
+    for (let tries = 0; tries < 40; tries++) {
+      if (this.stopped || !this.io.member(seat)) return false;
+      if (this.io.send(seat, body)) return true;
+      await new Promise(resolve => setTimeout(resolve, 250));
+    }
+    return false;
+  }
+
+  private async list(seat: string, index: Index) {
     const entries: Entry[] = [
-      ...index.files.map(plain),
-      ...index.previous.map(f => ({ ...plain(f), state: 'old' as const })),
-      ...index.deleted.map(f => ({ ...plain(f), state: 'gone' as const, since: f.since })),
+      ...index.files.map(versionOf),
+      ...index.previous.map(f => ({ ...versionOf(f), state: 'old' as const })),
+      ...index.deleted.map(f => ({ ...versionOf(f), state: 'gone' as const, since: f.since })),
     ];
     const pages = Math.max(1, Math.ceil(entries.length / PAGE));
     for (let i = 0; i < pages; i++) {
       const files = entries.slice(i * PAGE, (i + 1) * PAGE);
-      if (i < pages - 1) this.send(seat, { op: 'index', i, files, more: true });
-      else this.send(seat, {
+      const sent = await this.page(seat, i < pages - 1 ? { op: 'index', i, files, more: true } : {
         op: 'index', i, files, limit: backupLimit(this.io.settings()),
         ...(this.io.settings()?.off ? { off: true as const } : {}),
       });
+      // The seat asks again at its next look.
+      if (!sent) return;
     }
   }
 
@@ -274,6 +290,8 @@ export class BackupHost {
       if (before) {
         const disk = await folder.write(seat, 'previous-versions', old.name, before);
         index.previous = [...index.previous.filter(f => f.name !== old.name), { ...old, disk }];
+        // Recorded at once: if the new version then fails to land, the index still tells the truth.
+        await this.save(seat, index);
       }
     }
     const disk = await folder.write(seat, '', name, blob);
@@ -356,6 +374,10 @@ export class Backup {
   private queue: Want[] = [];
   private scanAt = 0;
   private scanning = false;
+  /** This device's files were read, and the backup was asked, since the last reset. */
+  private scanned = false;
+  private asked = false;
+  private listedAt = 0;
   private comparing = false;
   private again = false;
   private once = 0;
@@ -393,7 +415,8 @@ export class Backup {
   }
   reset() {
     this.generation++;
-    this.once = this.scanAt = 0;
+    this.once = this.scanAt = this.listedAt = 0;
+    this.scanned = this.asked = false;
     this.transfers.reset();
     this.remote = this.pending = this.job = this.limit = undefined;
     this.pages = [];
@@ -436,15 +459,17 @@ export class Backup {
     this.transfers.tick(now);
     if (this.job?.until !== undefined && now >= this.job.until) this.finish(this.job, new Error('The GM’s device did not answer. Your files are unchanged.'));
     if (!this.io.ready() || this.scanning || now < this.scanAt) return;
+    // Something happened that the backup must be asked about, not only the regular look.
+    const forced = this.scanAt === 0;
     this.scanAt = now + 15_000;
     this.scanning = true;
     const generation = this.generation;
-    void this.scan(generation).catch(e => this.fail(e)).finally(() => { this.scanning = false; });
+    void this.scan(generation, forced).catch(e => this.fail(e)).finally(() => { this.scanning = false; });
   }
 
-  private async scan(generation: number) {
+  private async scan(generation: number, forced: boolean) {
     const files = await this.io.list();
-    const taken = files.filter(eligible).slice(0, MAX_FILES);
+    const taken = files.filter(eligible).slice(0, MOST_FILES);
     const versions: Version[] = [];
     for (const f of taken) {
       if (!this.live || generation !== this.generation) return;
@@ -452,7 +477,9 @@ export class Backup {
       versions.push(cached ?? { name: f.name, bytes: f.bytes, at: f.at, hash: await digest(await this.io.read(f.name)) });
     }
     if (!this.live || generation !== this.generation) return;
+    const same = versions.length === this.versions.length && versions.every((v, i) => v === this.versions[i]);
     this.versions = versions;
+    this.scanned = true;
     this.bytes = versions.reduce((n, v) => n + v.bytes, 0);
     this.skipped = files.filter(f => !taken.includes(f)).map(f => f.name);
     // A slow GM keeps an offer alive by asking for blocks. Offer again only once that stopped.
@@ -461,9 +488,13 @@ export class Backup {
     if (!gm) {
       this.remote = undefined;
       this.status = 'The backup runs while the GM is at the table.';
-    } else {
+    } else if (forced || !same || !this.remote || Date.now() - this.listedAt >= RELIST_MS) {
       if (!this.remote) this.status = 'Checking the backup…';
+      this.asked = true;
       this.io.send(gm, { op: 'probe' });
+    } else {
+      // Nothing new here: the listing at hand still holds. An offer that ran out is made again.
+      await this.compare();
     }
     this.io.changed();
   }
@@ -477,12 +508,15 @@ export class Backup {
     const current = () => this.live && this.generation === generation && this.io.gm() === gm;
     if (m.op === 'read' || m.op === 'data') return this.transfers.receive(gm, m);
     if (m.op === 'index') {
+      // A listing nobody asked for since the last reset is about another moment.
+      if (!this.asked) return;
       if (m.i === 0) this.pages = [];
       else if (m.i !== Math.ceil(this.pages.length / PAGE) || this.pages.length % PAGE) return;
       this.pages.push(...m.files);
       if (m.more) return;
       this.remote = this.pages;
       this.pages = [];
+      this.listedAt = Date.now();
       this.limit = m.limit;
       this.off = !!m.off;
       const sent = this.pending?.file;
@@ -561,7 +595,7 @@ export class Backup {
       return this.fail(new Error('The GM is not at the table. Try again when they are.'));
     }
     this.job = { ...want, request: crypto.randomUUID(), until: Date.now() + 90_000 };
-    this.io.send(gm, { op: 'request', file: plain(want.entry), request: this.job.request, ...(want.entry.state ? { state: want.entry.state } : {}) });
+    this.io.send(gm, { op: 'request', file: versionOf(want.entry), request: this.job.request, ...(want.entry.state ? { state: want.entry.state } : {}) });
   }
   private want(...wants: Want[]) {
     if (!this.live || !this.io.ready()) return;
@@ -608,7 +642,7 @@ export class Backup {
   private async step(generation: number) {
     const gm = this.io.gm();
     const remote = this.remote;
-    if (!remote || !gm) return;
+    if (!remote || !gm || !this.scanned) return;
     const stale = () => !this.live || generation !== this.generation || this.remote !== remote;
     const live = remote.filter(f => !f.state);
     const conflicts: Conflict[] = [];
@@ -631,15 +665,30 @@ export class Backup {
       waiting++;
       next ??= { file, base: theirs?.hash };
     }
-    for (const theirs of live) {
-      if (this.versions.some(v => v.name === theirs.name)) continue;
-      // Agreed here before and not here now: the owner deleted it on this device.
-      if (await this.bases.get(theirs.name) === theirs.hash) drops.push(theirs);
-      else missing.push(theirs);
+    const absent = live.filter(f => !this.versions.some(v => v.name === f.name));
+    if (absent.length) {
+      // "Not here" is decided from the folder as it is now, never from an earlier look: a file
+      // restored a moment ago, or one that grew too large for the backup, was not deleted.
+      // The agreements are read first: one is written only after its file is in the folder.
+      const agreed = new Map<string, string | undefined>();
+      for (const f of absent) agreed.set(f.name, await this.bases.get(f.name));
+      const listed = await this.io.list();
+      if (stale()) return;
+      // A folder with more files than a listing shows: nothing can be called absent.
+      const here = listed.length >= MAX_LISTED ? undefined : listed.map(f => f.name);
+      for (const theirs of absent) {
+        // Also here under a name in other letter case: that file is named, not offered again.
+        if (!here || here.some(name => sameName(name, theirs.name))) continue;
+        // Agreed here before and not here now: the owner deleted it on this device.
+        if (agreed.get(theirs.name) === theirs.hash) drops.push(theirs);
+        else missing.push(theirs);
+      }
     }
     for (const g of remote) {
-      // The backup knows of the deletion: the agreement about that file is over.
-      if (g.state !== 'gone' || this.versions.some(v => v.name === g.name) || await this.bases.get(g.name) !== g.hash) continue;
+      // The backup knows of the deletion: the agreement about that file is over. A file of
+      // that name that is in the backup again has an agreement of its own.
+      if (g.state !== 'gone' || live.some(f => f.name === g.name) || this.versions.some(v => v.name === g.name)
+          || await this.bases.get(g.name) !== g.hash) continue;
       if (stale()) return;
       await this.bases.remove(g.name);
     }
@@ -678,7 +727,8 @@ export class Backup {
       ].filter(Boolean).join('. ');
     } else {
       this.once = 0;
-      this.status = this.versions.length ? 'All your files are backed up.' : 'No files to back up yet.';
+      this.status = this.skipped.length ? 'Your files are backed up, except those the backup does not take.'
+        : this.versions.length ? 'All your files are backed up.' : 'No files to back up yet.';
       const now = Date.now();
       // The date shown is the last time everything agreed. Written at most once a minute.
       if (!this.flags.last || now - this.flags.last > 60_000) {

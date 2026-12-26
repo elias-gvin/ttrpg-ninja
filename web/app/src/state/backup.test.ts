@@ -4,6 +4,7 @@ import {
   type BackupBody, type BackupSettings,
 } from './backup';
 import { memoryBackups } from './backupFolder';
+import { digest } from './transfer';
 
 vi.mock('./localData', () => ({
   LocalData: class extends Map {
@@ -14,7 +15,8 @@ vi.mock('./localData', () => ({
   },
 }));
 
-const ANN = 'p_ann', GM = 'gm_1';
+const ANN = 'p_ann', BOB = 'p_bob', GM = 'gm_1';
+const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 const wire = (body: BackupBody) => {
   const copy = JSON.parse(JSON.stringify(body)) as BackupBody;
   if (!validBackup(copy)) throw new Error('A message the other side would refuse: ' + JSON.stringify(body).slice(0, 200));
@@ -28,29 +30,52 @@ const until = async (what: string, done: () => boolean | Promise<boolean>) => {
   throw new Error('Never happened: ' + what);
 };
 
-/** The GM's page with its folder, and Ann's seat on one device at a time. */
-function table(settings: BackupSettings = {}) {
+/**
+ * The GM's page with its folder, and Ann's seat on one device at a time. `delay`: how long a
+ * message is on its way. `held`: while set, what the GM's page answers waits in `link.held`.
+ */
+function table(settings: BackupSettings = {}, wireOf: { delay?: number; held?: boolean } = {}) {
   const folder = memoryBackups();
-  const link = { gm: true, here: undefined as Backup | undefined, sent: [] as BackupBody[] };
+  const link = {
+    gm: true, here: undefined as Backup | undefined, sent: [] as BackupBody[], held: [] as (() => void)[],
+    /** Bob's seat without a page: what the GM's page told it. */
+    bob: undefined as BackupBody[] | undefined,
+  };
+  const carry = (deliver: () => void, answer = false) => {
+    if (answer && wireOf.held) link.held.push(deliver);
+    else if (wireOf.delay) setTimeout(deliver, wireOf.delay);
+    else deliver();
+  };
   const host = new BackupHost({
     folder,
     settings: () => (Object.keys(settings).length ? settings : undefined),
-    member: id => id === ANN && link.gm && !!link.here,
-    send: (_, body) => { link.here?.receive(GM, wire(body)); return true; },
+    member: id => (id === ANN && link.gm && !!link.here) || (id === BOB && !!link.bob),
+    send: (id, body) => {
+      const message = wire(body), to = link.here;
+      if (id === BOB) link.bob!.push(message);
+      else carry(() => to?.receive(GM, message), true);
+      return true;
+    },
   });
-  /** One device of Ann's seat, with its own files. It forgets nothing while it lives. */
-  function device(files: Record<string, string> = {}, saving = false) {
+  /** One device of Ann's seat, with its own files. It forgets nothing while it lives. `slow`: how long its folder takes. */
+  function device(files: Record<string, string> = {}, { saving = false, slow = 0 } = {}) {
     let clock = 10;
     const disk = new Map(Object.entries(files).map(([name, text]) => [name, { text, at: ++clock }]));
     const mode = { saving };
+    const folderTime = () => slow ? sleep(slow) : undefined;
     const backup: Backup = new Backup('room/ann', {
       gm: () => link.gm && link.here === backup ? GM : null,
-      send: (_, body) => { link.sent.push(body); host.receive(ANN, wire(body)); return true; },
+      send: (_, body) => { link.sent.push(body); const message = wire(body); carry(() => host.receive(ANN, message)); return true; },
       ready: () => true,
       savingData: () => mode.saving,
-      list: async () => [...disk].map(([name, f]) => ({ name, bytes: new Blob([f.text]).size, at: f.at })),
-      read: async name => new Blob([disk.get(name)!.text]),
+      list: async () => {
+        const listed = [...disk].map(([name, f]) => ({ name, bytes: new Blob([f.text]).size, at: f.at }));
+        await folderTime();
+        return listed;
+      },
+      read: async name => { await folderTime(); return new Blob([disk.get(name)!.text]); },
       save: async (name, blob) => {
+        await folderTime();
         const free = disk.has(name) ? name.replace(/(\.\w+)$/, ' 2$1') : name;
         disk.set(free, { text: await blob.text(), at: ++clock });
         return free;
@@ -79,7 +104,7 @@ function table(settings: BackupSettings = {}) {
     .filter(([key]) => key.startsWith(`${ANN}/${area}/`) && !key.endsWith('backup-index.json'))
     .map(([key, f]) => [key.slice(`${ANN}/${area}/`.length), f.blob]));
   const text = async (area: string, name: string) => kept(area)[name]?.text();
-  return { folder, host, link, device, kept, text };
+  return { folder, host, link, device, kept, text, wire: wireOf };
 }
 
 beforeEach(() => {
@@ -281,7 +306,7 @@ describe('backup to the GM', () => {
   it('sends nothing up in Low bandwidth mode until Back up now, but shows what the backup has', async () => {
     const t = table();
     await t.device({ 'Sheet.md': 'one' }).done();
-    const phone = t.device({ 'Phone.md': 'typed' }, true);
+    const phone = t.device({ 'Phone.md': 'typed' }, { saving: true });
     t.link.here = phone.backup;
     phone.backup.tick();
     await until('listed', () => phone.backup.missing.length === 1);
@@ -316,6 +341,123 @@ describe('backup to the GM', () => {
     await until('waits for the GM', () => ann.backup.status === 'The backup runs while the GM is at the table.');
     expect(t.link.sent).toEqual([]);
   });
+
+  it('keeps one seat’s backup out of reach of another seat', async () => {
+    const t = table();
+    const ann = t.device({ 'Sheet.md': 'one' });
+    await ann.done();
+    const sheet = { name: 'Sheet.md', bytes: 3, at: 11, hash: await digest(new Blob(['one'])) };
+    const bob = t.link.bob = [];
+    t.host.receive(BOB, { op: 'probe' });
+    t.host.receive(BOB, { op: 'request', file: sheet, request: 'r'.repeat(36) });
+    t.host.receive(BOB, { op: 'drop', name: 'Sheet.md', base: sheet.hash });
+    await until('answered', () => bob.length === 3);
+    // Bob sees an empty backup, gets no file, and his deletion finds nothing.
+    expect(bob).toEqual([
+      expect.objectContaining({ op: 'index', files: [] }),
+      { op: 'no', why: 'failed', name: 'Sheet.md' },
+      expect.objectContaining({ op: 'index', files: [] }),
+    ]);
+    expect(await t.text('', 'Sheet.md')).toBe('one');
+    expect(Object.keys(t.kept('deleted-files'))).toEqual([]);
+  });
+
+  it('never takes a file for deleted that is on the device', async () => {
+    // A listing that was on its way when the page started over (Low bandwidth mode switched off).
+    const t = table();
+    const ann = t.device({ 'Sheet.md': 'one', 'Map.png': 'pixels' }, { slow: 20 });
+    await ann.done();
+    t.wire.held = true;
+    ann.backup.now();
+    await until('an answer is on its way', () => t.link.held.length > 0);
+    ann.backup.reset();
+    ann.backup.tick();
+    t.link.sent.length = 0;
+    t.wire.held = false;
+    for (const deliver of t.link.held.splice(0)) deliver();
+    await sleep(300);
+    // A backed up note that grew past the size the backup takes: named, and the backup keeps what it has.
+    ann.write('Sheet.md', 'x'.repeat(200_001));
+    ann.sit();
+    await until('named', () => ann.backup.skipped.includes('Sheet.md') && ann.backup.status.startsWith('Your files are backed up, except'));
+    expect(t.link.sent.some(m => m.op === 'drop')).toBe(false);
+    expect(Object.keys(t.kept()).sort()).toEqual(['Map.png', 'Sheet.md']);
+    expect(ann.backup.missing).toEqual([]);
+  });
+
+  it('restores everything on a new device without setting any of it aside', async () => {
+    const t = table({}, { delay: 5 });
+    const names = Array.from({ length: 12 }, (_, i) => `Note ${String(i).padStart(2, '0')}.md`);
+    const laptop = t.device(Object.fromEntries(names.map(name => [name, 'first ' + name])));
+    await laptop.done();
+    for (const name of names) laptop.write(name, 'second ' + name);
+    await laptop.done();
+    const phone = t.device({}, { slow: 2 });
+    // The page looks at its files all the time, also in the middle of a restore.
+    const looking = setInterval(() => phone.backup.tick(), 20);
+    try {
+      t.link.sent.length = 0;
+      phone.sit();
+      await until('offered', () => phone.backup.missing.length === 12);
+      phone.backup.restoreAll();
+      await until('restored', () => Object.keys(phone.texts()).length === 12);
+      await until('settled', () => phone.backup.status.startsWith('All your files') && !phone.backup.busy);
+      await sleep(300);
+    } finally {
+      clearInterval(looking);
+    }
+    expect(t.link.sent.filter(m => m.op === 'drop' || m.op === 'put')).toEqual([]);
+    expect(Object.keys(t.kept('previous-versions'))).toHaveLength(12);
+    expect(Object.keys(t.kept('deleted-files'))).toEqual([]);
+  }, 30_000);
+
+  it('carries out a deletion made in Low bandwidth mode once the player says Back up now', async () => {
+    const t = table();
+    const ann = t.device({ 'Old.md': 'text' });
+    await ann.done();
+    // Deleted and fetched back once before: the backup already holds a deleted copy of this very version.
+    ann.disk.delete('Old.md');
+    ann.sit();
+    await until('set aside', () => !('Old.md' in t.kept()) && ann.backup.gone.length === 1);
+    ann.backup.restore(ann.backup.gone[0]);
+    await until('back', () => ann.texts()['Old.md'] === 'text');
+    await ann.done();
+    ann.mode.saving = true;
+    ann.backup.reset();
+    ann.disk.delete('Old.md');
+    ann.backup.tick();
+    await until('waits', () => ann.backup.status.includes('Low bandwidth mode'));
+    expect('Old.md' in t.kept()).toBe(true);
+    ann.backup.now();
+    await until('set aside again', () => !('Old.md' in t.kept()));
+    expect(ann.backup.missing).toEqual([]);
+  });
+
+  it('sends a long listing page by page as the connection has room', async () => {
+    const folder = memoryBackups();
+    const files = [];
+    for (let i = 0; i < 60; i++) {
+      const name = `Note ${String(i).padStart(2, '0')}.md`;
+      files.push({ name, bytes: 1, at: 1, hash: i.toString(16).padStart(64, '0'), disk: await folder.write(ANN, '', name, new Blob(['x'])) });
+    }
+    await folder.write(ANN, '', 'backup-index.json', new Blob([JSON.stringify({ files, previous: [], deleted: [] })]));
+    // A connection that takes one page, then is full for a while.
+    let room = 1;
+    const got: BackupBody[] = [];
+    const draining = setInterval(() => { room = 1; }, 50);
+    const host = new BackupHost({
+      folder, settings: () => undefined, member: () => true,
+      send: (_, body) => room-- > 0 && got.push(wire(body)) > 0,
+    });
+    try {
+      host.receive(ANN, { op: 'probe' });
+      await until('all pages', () => got.some(m => m.op === 'index' && !m.more));
+    } finally {
+      clearInterval(draining);
+      host.stop();
+    }
+    expect(got.map(m => m.op === 'index' && [m.i, m.files.length])).toEqual([[0, 25], [1, 25], [2, 10]]);
+  }, 20_000);
 
   it('takes the folder as it is when the GM changed it by hand', async () => {
     const t = table();
