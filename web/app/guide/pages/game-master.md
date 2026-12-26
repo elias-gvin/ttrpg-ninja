@@ -35,8 +35,8 @@ To move a workspace, choose **Leave table** to disconnect the GM, then choose **
 
 **Game settings → Game → Move to another machine…** shows both ways and the exact folder name. The app does not move anything by itself. The other machine needs a Chromium-based browser with a workspace folder.
 
-- **The whole game.** Copy the folder `games/<game id>/` from your workspace into `games/` of the workspace on the other machine. This brings people, links, files, the board and logs.
-- **Only the GM's access.** Choose **Save game.json**. On the other machine put the file into the workspace as `games/<game id>/game.json` and reload the page. This brings people and links. Files, the board and logs stay behind.
+- **The whole game.** Copy the folder `games/<game id>/` from your workspace into `games/` of the workspace on the other machine, then reload the page there. This brings people, links, files, the board and logs.
+- **Only the GM's access.** Choose **Save game.json**. On the other machine put the file into the workspace as `games/<game id>/game.json` and reload the page. The folder must have exactly the game's ID as its name. **Game settings** tells you if it does not. This brings people and links. Files, the board and logs stay behind.
 
 The links you have sent keep working on both machines, because the keys behind them are in `game.json`. Do not create the game again on the other machine. A new game has new keys, and every link you sent stops working.
 

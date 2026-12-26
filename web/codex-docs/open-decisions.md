@@ -24,7 +24,7 @@ Each recommendation below is the reviewer’s. It is a proposal.
 
 **Example.** Bob cannot pretend to be Ann, because Ann’s seat needs her key. But Bob could open a page under the GM’s ID while the GM was away. Ann’s page would greet it as the GM, send it her key and obey its roster.
 
-**Where it stands.** The branch `fix/review-c906c03` closes this for personal links. Such a page now trusts the GM only after the GM’s page proved the game’s key ([wish G15](wishes.md)). Item 3 covers the links that are still unprotected.
+**Where it stands.** The branch `fix/review-c906c03` closes this for personal links. Such a page now trusts the GM only after the GM’s page proved the game’s key ([wish G15](wishes.md)). Item 3 covers the other kinds of links, protected since on `feat/gm-check-shared-links`.
 
 **What to decide.** The principle. There are two consistent positions.
 
