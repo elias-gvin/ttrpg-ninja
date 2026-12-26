@@ -129,6 +129,8 @@ export class Store {
   ) {}
 
   get folderName(): string { return this.root.name; }
+  /** Games found by the last listGames in a folder that is not named after the game's ID. They are not opened. */
+  misplaced: { folder: string; id: string; name: string }[] = [];
   get formatVersion(): number { return this.table.formatVersion; }
   get gmName(): string { return this.table.gmName; }
 
@@ -242,16 +244,22 @@ export class Store {
 
   async listGames(): Promise<Game[]> {
     const games: Game[] = [];
+    this.misplaced = [];
     let dir: Dir;
     try {
       dir = await this.root.getDirectoryHandle('games');
     } catch {
       return games;
     }
-    for await (const [, entry] of dir as unknown as AsyncIterable<[string, FileSystemHandle]>) {
+    for await (const [folder, entry] of dir as unknown as AsyncIterable<[string, FileSystemHandle]>) {
       if (entry.kind !== 'directory') continue;
       const game = await readJson<Game>(entry as Dir, 'game.json').catch(() => null);
       if (game && typeof game.id === 'string' && Array.isArray(game.players)) {
+        // Everything else opens games/<game id>/, so a game in a folder of another name would be saved twice.
+        if (folder !== game.id) {
+          this.misplaced.push({ folder, id: game.id, name: String(game.name ?? '') });
+          continue;
+        }
         const current = normalize(game);
         if (game.formatVersion > FORMAT_VERSION) this.newer.add(game.id);
         if (this.frozen(game.id)) {
@@ -589,10 +597,12 @@ export class Store {
    * The game's file as saved: its people, its links and every key behind them.
    * On another machine this file alone opens the game as its GM.
    */
-  async gameFile(gameId: string): Promise<File> {
+  async gameFile(gameId: string): Promise<Blob> {
+    // Read inside the turn: a save right after would make a file snapshot unreadable.
     return this.inTurn(async () => {
       const games = await this.root.getDirectoryHandle('games');
-      return (await (await games.getDirectoryHandle(gameId)).getFileHandle('game.json')).getFile();
+      const file = await (await (await games.getDirectoryHandle(gameId)).getFileHandle('game.json')).getFile();
+      return new Blob([await file.arrayBuffer()]);
     });
   }
 

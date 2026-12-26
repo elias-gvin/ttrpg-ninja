@@ -108,6 +108,15 @@ describe('folders and games saved by a newer app', () => {
     expect(disk).toEqual({ writes: 0, removed: 0, made: 0 });
   });
 
+  it('does not open a game whose folder is not named after its ID, and says which', async () => {
+    // Everything but the list opens games/<game id>/. Opened from another folder, the game would be saved twice.
+    const { dir, disk } = folder({ ...game(1), id: 'moved', name: 'Moved by hand' });
+    const store: Store = Reflect.construct(Store, [dir, { formatVersion: 1 }, false]);
+    await expect(store.listGames()).resolves.toEqual([]);
+    expect(store.misplaced).toEqual([{ folder: 'g', id: 'moved', name: 'Moved by hand' }]);
+    expect(disk).toEqual({ writes: 0, removed: 0, made: 0 });
+  });
+
   it('applies the same rule to one newer game in a current folder', async () => {
     const { dir, disk } = folder(game(99));
     const store: Store = Reflect.construct(Store, [dir, { formatVersion: 1 }, false]);

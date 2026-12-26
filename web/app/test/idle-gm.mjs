@@ -973,15 +973,31 @@ try {
     const out = await (await dir.getFileHandle('game.json', { create: true })).createWritable();
     await out.write(text);
     await out.close();
+  }, savedGame.id + ' (1)', gameFile.text);
+  await other.reload();
+  // A folder with another name is reported, not opened: the game would be saved twice.
+  await other.waitForSelector(`[data-misplaced="${savedGame.id} (1)"]`);
+  assert.equal(await other.$(player), null);
+  await other.evaluate(async (id, text) => {
+    const games = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('table-test')).getDirectoryHandle('games');
+    await games.removeEntry(id + ' (1)', { recursive: true });
+    const out = await (await (await games.getDirectoryHandle(id, { create: true })).getFileHandle('game.json', { create: true })).createWritable();
+    await out.write(text);
+    await out.close();
   }, savedGame.id, gameFile.text);
   await other.reload();
   await other.waitForSelector(player, { visible: true });
+  assert.equal(await other.$('[data-misplaced]'), null);
   assert.equal(await other.$eval(player, el => el.dataset.link), invitation);
   await (await other.waitForSelector('[data-act=start-session]:enabled')).click();
   await other.waitForSelector('.table[data-session=active]');
+  // A link cut short on the way says so. It does not show the GM's start page.
+  const cut = await localPage(features, machine);
+  await cut.goto(sharedLinks.find(url => /pin=[\w-]+$/.test(url)).slice(0, -5));
+  await cut.waitForSelector('[data-left=damaged]');
   await machine.close();
   assert.deepEqual(errors, []);
-  console.log('Guest, spectator and OBS links carry the GM’s key. The saved game file opens the same game, with the same links, on another machine.');
+  console.log('Shared links carry the GM’s key. The saved game file opens the same game and links on another machine, only from a folder named after it.');
 
   // A game saved by a newer app is shown, not played or changed. Other games stay usable.
   await page.evaluate(async () => {

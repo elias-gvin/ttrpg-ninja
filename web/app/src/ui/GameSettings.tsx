@@ -173,6 +173,11 @@ export function GameSettings(p: Props) {
         )}
         <main className="settings">
           {p.error && <div className="banner bad">{p.error} <button className="quiet" onClick={p.onDismissError}>Dismiss</button></div>}
+          {store.misplaced.map(m => (
+            <div className="banner" key={m.folder} data-misplaced={m.folder}>
+              The folder <span className="mono">games/{m.folder}/</span> holds the game “{m.name}”, but it must be named <span className="mono">{m.id}</span>. Rename the folder, then reload the page.
+            </div>
+          ))}
           {readOnly && (
             <div className="banner">
               {store.readOnly ? `This folder was saved by a newer version of the app (format ${store.formatVersion}).` : 'This game was saved by a newer version of the app.'} It is shown read-only here so nothing gets damaged. Reload the page to get the current version.
@@ -1339,12 +1344,12 @@ function MoveGame({ game, store }: { game: Game; store: Store }) {
       <p>Use one machine at a time: leave the table here before you open the game there. Links you have sent keep working on both.</p>
       <div>
         <b>The whole game</b> <span className="dim">· people, links, files, board and log</span>
-        <p>Copy this folder from your workspace <span className="mono">{store.folderName}/</span> into <span className="mono">games/</span> of the workspace on the other machine.</p>
+        <p>Copy this folder from your workspace <span className="mono">{store.folderName}/</span> into <span className="mono">games/</span> of the workspace on the other machine, then reload the page there. Make <span className="mono">games/</span> if the workspace is new.</p>
         <div className="gs-path"><code>{folder}</code><CopyButton text={folder} path /></div>
       </div>
       <div>
         <b>Only the GM’s access</b> <span className="dim">· people and links, without files, board and log</span>
-        <p>Save the game file. On the other machine put it into the workspace as <span className="mono">{folder}game.json</span>, then reload the page.</p>
+        <p>Save the game file. On the other machine put it into the workspace as <span className="mono">{folder}game.json</span>, with exactly these folder names, then reload the page.</p>
         <div className="gs-actions"><button data-act="save-game-file" onClick={() => void save()}>Save game.json</button></div>
         <p className="small dim">Whoever has this file can run this game as the GM, so keep it private. If you change people or links there, bring the file back the same way.</p>
         {failed && <p role="alert" className="warn-text">{failed}</p>}
