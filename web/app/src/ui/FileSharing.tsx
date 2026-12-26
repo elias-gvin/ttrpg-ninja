@@ -114,7 +114,7 @@ export function SendCopy({ session, name, close }: { session: Session; name: str
   return (
     <div className="file-options files-confirm" ref={panel}>
       <b>Send a copy of {name}</b>
-      <span className="small">Copies are independent. Delivery waits until you’re both here with Files set up.</span>
+      <span className="small">Copies are independent. Delivery waits until you’re both here with Files set up, and they accept.</span>
       {people.map(p => (
         <label key={p.id} data-copy-recipient>
           <input type="checkbox" checked={to.includes(p.id)} disabled={busy}
@@ -139,9 +139,16 @@ export function Outbox({ session }: { session: Session }) {
   return (
     <>
       {(error || copies.error) && <div className="files-alarm" role="alert">{error || copies.error}</div>}
-      {copies.paused.map(c => <div key={c.id} className="file-options">
-        {people.find(p => p.id === c.from)?.name ?? 'A player'} sent {c.name} · {sizeText(c.bytes)}
-        <button onClick={() => copies.approve(c.from, c.id)}>Download this copy</button>
+      {copies.offers.map(c => <div key={c.id} className="file-options copy-offer" data-copy-offer={c.name}>
+        <span><b>{people.find(p => p.id === c.from)?.name ?? 'Someone at the table'}</b> sent you {c.name} · {sizeText(c.bytes)}</span>
+        <div>
+          <button className="primary" data-act="copy-accept" onClick={() => copies.accept(c.from, c.id)}>Accept</button>{' '}
+          <button className="quiet" data-act="copy-reject" onClick={() => copies.reject(c.from, c.id)}>Reject</button>
+        </div>
+      </div>)}
+      {copies.declined.map(c => <div key={c.id} className="file-options" role="status" data-copy-declined={c.name}>
+        <span>{people.find(p => p.id === c.to)?.name ?? 'The receiver'} rejected {c.name}. Your own file is unchanged.</span>
+        <div><button className="quiet" data-act="copy-declined-ok" onClick={() => copies.dismiss(c.id)}>OK</button></div>
       </div>)}
       {!!copies.pending.length && (
         <details className="file-options" data-copy-outbox>
@@ -151,6 +158,7 @@ export function Outbox({ session }: { session: Session }) {
             const recipient = people.find(p => p.id === c.to);
             const waiting = copies.waiting.get(c.id);
             const status = !recipient?.online ? 'offline' : waiting === 'setup' ? 'waiting for them to set up Files'
+              : waiting === 'answer' ? 'waiting for them to accept'
               : waiting === 'save' ? 'save failed on their device, retrying' : 'awaiting receipt';
             return (
               <div key={c.id}>

@@ -224,7 +224,7 @@ export function Table({ link, id, joined, onLeft, onMoved, onConflict, gm, topSl
   useEffect(() => { if (filesOpen) seen(session.filesRevision); }, [filesOpen, session.filesRevision]);
   const filesAlert = filesTrouble ? 'A note is NOT saved' : session.personal?.error || session.copies?.error || session.sync?.error || session.historyWarning;
   const filesHint = filesAlert || (session.waitingForStorage && !session.filesReachable ? 'Choose storage to receive a file'
-    : session.copies?.paused.length ? 'A file is waiting for download'
+    : session.copies?.offers.length ? 'Someone sent you a file' : session.copies?.declined.length ? 'A file you sent was rejected'
     : seenCopies < session.filesRevision ? 'New file received' : '');
   const filesLabel = (filesOpen ? 'Hide the files' : 'Files and notes') + (filesHint ? ' · ' + filesHint : '');
 

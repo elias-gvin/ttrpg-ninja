@@ -244,13 +244,16 @@ export interface BigMsg extends Base { t: 'big'; on: boolean; receive?: VideoReq
 /** GM to one page: messages and rolls this page may see (new ones, or the history). */
 export interface ChatMsg extends Base { t: 'chat'; period: number; items: ChatItem[]; receipt?: number }
 
-/** One directed handout. Only the receiver requests the next piece. */
+/** One directed handout. Only the receiver requests the next piece, and only after their yes. */
 export type CopyBody =
   | { op: 'offer'; name: string; bytes: number }
   | { op: 'get'; i: number }
   | { op: 'part'; i: number; data: string }
-  | { op: 'wait'; reason: 'setup' | 'save' }
-  | { op: 'ack' };
+  /** Not yet: Files are not set up, the save failed, or the receiver has not answered. */
+  | { op: 'wait'; reason: 'setup' | 'save' | 'answer' }
+  | { op: 'ack' }
+  /** The receiver does not want this file. The sender stops offering it. */
+  | { op: 'reject' };
 export type CopyMsg = Base & { t: 'copy'; id: string } & CopyBody;
 
 export type SyncMsg = Base & { t: 'sync' } & SyncBody;
@@ -521,10 +524,10 @@ export function parse(data: unknown): Parsed {
       const bad = { ok: false, reason: 'malformed' } as const;
       if (typeof d.id !== 'string' || !/^[a-z0-9]{20}$/.test(d.id)) return bad;
       const base = { app: 'table', v: d.v, from: d.from, t: 'copy', id: d.id } as const;
-      if (d.op === 'wait' && (d.reason === 'setup' || d.reason === 'save')) {
+      if (d.op === 'wait' && (d.reason === 'setup' || d.reason === 'save' || d.reason === 'answer')) {
         return { ok: true, msg: { ...base, op: 'wait', reason: d.reason } };
       }
-      if (d.op === 'ack') return { ok: true, msg: { ...base, op: 'ack' } };
+      if (d.op === 'ack' || d.op === 'reject') return { ok: true, msg: { ...base, op: d.op } };
       if (d.op === 'offer') {
         if (typeof d.name !== 'string' || !allowed(d.name, false) || typeof d.bytes !== 'number'
           || !Number.isInteger(d.bytes) || d.bytes < 0 || d.bytes > sentMax(kindOf(d.name)!)) return bad;

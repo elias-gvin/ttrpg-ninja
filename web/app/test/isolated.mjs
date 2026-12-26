@@ -320,6 +320,11 @@ try {
   await page.evaluate(() => [...document.querySelectorAll('[data-copy-recipient]')].find(l => l.textContent.includes('GM')).querySelector('input').click());
   await page.click('[data-act=copy-send]');
   await page.waitForSelector('[data-copy-outbox]');
+  // A sent file waits for the receiver's answer. Nothing is saved before Accept.
+  await page.waitForFunction(() => gmPage.copies.offers.length === 1 && ann.copies.waiting.size === 1);
+  assert.deepEqual(await page.evaluate(() => [gmPage.copies.offers[0].name, gmPage.lastCopy, [...ann.copies.waiting.values()]]), ['Sheet.md', '', ['answer']]);
+  await page.waitForFunction(() => /waiting for them to accept/.test(document.querySelector('[data-copy-outbox]').textContent));
+  await page.evaluate(() => { const [offer] = gmPage.copies.offers; gmPage.copies.accept(offer.from, offer.id); });
   await page.waitForFunction(() => ann.copies.pending.length === 1 && gmPage.lastCopy === 'Sheet.md');
   assert.equal(await page.evaluate(async () => (await gmPage.fileRead('Sheet.md')).blob.text()), 'sent');
   await page.evaluate(async () => {
@@ -367,6 +372,8 @@ try {
     window.leaveGM();
     ann.room.onTick();
   });
+  await page.waitForFunction(() => bob.copies.offers.length === 1);
+  await page.evaluate(() => { const [offer] = bob.copies.offers; bob.copies.accept(offer.from, offer.id); });
   await page.waitForFunction(() => !!window.deliverAck);
   assert.equal(await page.evaluate(() => ann.copies.pending.length), 1);
   assert.deepEqual(await page.evaluate(async () => Promise.all(
@@ -383,7 +390,23 @@ try {
     await bob.fileWrite('Notes.md', new Blob([text]));
     await bob.sendCopy('Notes.md', [id]);
   }, game.players[0].id, notes);
+  // Ann answers in her Files panel: the sender's name, the file and its size, then Accept.
+  await page.waitForSelector('[data-copy-offer="Notes.md"] [data-act=copy-accept]');
+  assert.match(await page.$eval('[data-copy-offer="Notes.md"]', el => el.textContent), /Bob sent you Notes\.md · \d/);
+  assert.equal(await page.evaluate(async () => (await ann.fileList()).some(f => f.name === 'Notes.md')), false);
+  await page.click('[data-copy-offer="Notes.md"] [data-act=copy-accept]');
   await page.waitForFunction(() => bob.copies.pending.length === 0);
+  // Reject: the file never arrives, and the sender is told and stops offering it.
+  await page.evaluate(async id => {
+    await bob.fileWrite('Spoiler.md', new Blob(['do not read']));
+    await bob.sendCopy('Spoiler.md', [id]);
+  }, game.players[0].id);
+  await page.waitForSelector('[data-copy-offer="Spoiler.md"] [data-act=copy-reject]');
+  await page.click('[data-copy-offer="Spoiler.md"] [data-act=copy-reject]');
+  await page.waitForFunction(() => bob.copies.declined.length === 1 && bob.copies.pending.length === 0);
+  assert.equal(await page.$('[data-copy-offer]'), null);
+  assert.equal(await page.evaluate(async () => (await ann.fileList()).some(f => f.name === 'Spoiler.md')), false);
+  await page.evaluate(async () => { bob.copies.dismiss(bob.copies.declined[0].id); await bob.fileDelete('Spoiler.md'); });
   assert.ok(await page.evaluate(() => window.rtcParts > 1));
   assert.equal(await page.evaluate(async () => (await ann.fileRead('Notes.md')).blob.text()), notes);
   const beforeReplica = await page.evaluate(async () => {

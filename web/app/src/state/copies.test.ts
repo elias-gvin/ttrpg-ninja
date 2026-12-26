@@ -24,7 +24,8 @@ function queue() {
 
 function pair() {
   const a = queue(), b = queue();
-  const link = { online: true, ready: true, drop: (_: CopyMsg) => false };
+  /** `accept`: the receiver says yes to every offer at once, for the tests about the transfer itself. */
+  const link = { online: true, ready: true, accept: true, drop: (_: CopyMsg) => false };
   const packets: CopyMsg[] = [];
   const save = vi.fn(async (_name: string, _blob: Blob) => {});
   const io = {
@@ -38,7 +39,11 @@ function pair() {
       (to === 'p_a' ? alice : bob).receive(parsed.msg);
       return true;
     },
-    changed: () => {},
+    changed() {
+      if (link.accept) queueMicrotask(() => {
+        for (const who of [alice, bob]) for (const offer of who.offers) who.accept(offer.from, offer.id);
+      });
+    },
     save,
   };
   const alice = new Copies('p_a', a, io);
@@ -50,18 +55,74 @@ const settle = () => new Promise(resolve => setTimeout(resolve, 10));
 afterEach(() => vi.restoreAllMocks());
 
 describe('direct copies', () => {
-  it('lets a recipient approve a single download before requesting any bytes in Save data', async () => {
-    const { alice, bob, io, packets, save } = pair();
-    Object.assign(io, { saveData: () => true });
+  it('asks for no byte of a sent file before the receiver accepts it', async () => {
+    const { alice, bob, link, packets, save } = pair();
+    link.accept = false;
     await alice.enqueue('travel.md', new Blob(['one']), ['p_b']);
     await settle();
-    expect(packets.map(m => m.op)).toEqual(['offer']);
-    const [offer] = bob.paused;
-    expect(offer.bytes).toBe(3);
-    bob.approve(offer.from, offer.id);
+    expect(packets.map(m => m.op)).toEqual(['offer', 'wait']);
+    expect(alice.waiting.get(alice.pending[0].id)).toBe('answer');
+    const [offer] = bob.offers;
+    expect(offer).toMatchObject({ from: 'p_a', name: 'travel.md', bytes: 3 });
+    // A piece nobody asked for is not kept.
+    bob.receive(make<CopyMsg>('p_a', { t: 'copy', id: offer.id, op: 'part', i: 0, data: 'b25l' }));
+    await settle();
+    expect(save).not.toHaveBeenCalled();
+    bob.accept(offer.from, offer.id);
     await settle();
     expect(save).toHaveBeenCalledOnce();
+    expect(bob.offers).toEqual([]);
     expect(alice.pending).toHaveLength(0);
+  });
+
+  it('tells the sender about a reject, who stops offering and keeps the next file moving', async () => {
+    const { alice, bob, link, packets, save } = pair();
+    link.accept = false;
+    await alice.enqueue('spoiler.md', new Blob(['one']), ['p_b']);
+    await alice.enqueue('map.md', new Blob(['two']), ['p_b']);
+    await settle();
+    const [offer] = bob.offers;
+    expect(offer.name).toBe('spoiler.md');
+    bob.reject(offer.from, offer.id);
+    await settle();
+    expect(alice.declined).toEqual([{ id: offer.id, name: 'spoiler.md', to: 'p_b' }]);
+    expect(alice.pending.map(c => c.name)).toEqual(['map.md']);
+    expect(bob.offers.map(o => o.name)).toEqual(['map.md']);
+    expect(save).not.toHaveBeenCalled();
+    expect(packets.some(m => m.op === 'get' || m.op === 'part')).toBe(false);
+    alice.dismiss(offer.id);
+    expect(alice.declined).toEqual([]);
+  });
+
+  it('repeats a reject the sender did not hear, and never shows that offer again', async () => {
+    const { alice, bob, link } = pair();
+    link.accept = false;
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(100);
+    await alice.enqueue('spoiler.md', new Blob(['one']), ['p_b']);
+    await settle();
+    const [offer] = bob.offers;
+    link.drop = m => m.op === 'reject';
+    bob.reject(offer.from, offer.id);
+    await settle();
+    expect(alice.pending).toHaveLength(1);
+    link.drop = () => false;
+    clock.mockReturnValue(9000);
+    alice.tick();
+    await settle();
+    expect(bob.offers).toEqual([]);
+    expect(alice.pending).toEqual([]);
+    expect(alice.declined).toHaveLength(1);
+  });
+
+  it('takes a reject only from the seat the file was sent to', async () => {
+    const { alice, link } = pair();
+    link.accept = false;
+    await alice.enqueue('letter.md', new Blob(['one']), ['p_b']);
+    await settle();
+    alice.receive(make<CopyMsg>('p_c', { t: 'copy', id: alice.pending[0].id, op: 'reject' }));
+    await settle();
+    expect(alice.pending).toHaveLength(1);
+    expect(alice.declined).toEqual([]);
   });
 
   it('only resumes at the missing chunk after congestion', async () => {
@@ -73,7 +134,7 @@ describe('direct copies', () => {
     await settle();
     expect(save).not.toHaveBeenCalled();
     alice.tick();
-    expect(packets).toHaveLength(5);
+    expect(packets.map(m => m.op)).toEqual(['offer', 'get', 'part', 'get', 'part']);
     link.drop = () => false;
     clock.mockReturnValue(9000);
     alice.tick();

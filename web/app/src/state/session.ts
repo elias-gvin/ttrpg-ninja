@@ -281,7 +281,6 @@ export class Session {
       this.copies = new Copies(opts.id, new CopyQueue(JSON.stringify([opts.room, opts.id])), {
         online: id => !!this.seatConnection(id),
         ready: () => this.filesReachable && !this.personal?.busy,
-        saveData: () => this.saveData,
         send: (id, msg) => this.sendBackground(id, msg),
         save: async (name, blob) => {
           try {

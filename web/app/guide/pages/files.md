@@ -16,6 +16,8 @@ During play, choose an Excalidraw file and confirm **Open on the board**. This r
 
 Save and close a file, choose **Send**, then choose the recipients. The copy contains the version you sent. A queued handout is kept on your sending device until both sides are reachable. Check **Outbox** for pending delivery or to cancel it. A recipient can edit the delivered copy independently.
 
+A file someone sends you waits for your answer in **Files**: it shows who sent it, its name and its size. **Accept** saves it into your files. **Reject** saves nothing, and the sender is told. Nothing is downloaded before you accept.
+
 Where legacy GM-hosted files are available, open **Import from GM** to bring over selected files. Matching names are preserved separately. The GM sees their own collection and any copies sent to them.
 
 ## Sync across devices

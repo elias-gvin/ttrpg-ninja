@@ -40,6 +40,8 @@ Ownership means who can authorize a change. Storage means who has a copy. Availa
 
 **Proposed delivery details.** At send time, capture the contents and intended seat IDs. A later edit to a handout could contain GM-only notes. Do not silently include those edits or add new seats to an earlier delivery. Check membership again before delivery, confirm each recipient separately and deduplicate retries. Let the sender cancel pending copies without affecting delivered files.
 
+**Receiver’s answer (F19, built on 26 December 2026).** A sent file is an offer. The receiver’s page asks for no byte of it before **Accept**. **Reject** tells the sender, whose page drops the pending copy and says who rejected it.
+
 ## Optional file synchronization
 
 > **Replaced on 26 December 2026.** Files will be [backed up to the GM only](wishes.md#file-backup-from-peer-sync-to-backup-to-the-gm) (F17), and peer sync is switched off until then. This section stays as the record of the earlier design.

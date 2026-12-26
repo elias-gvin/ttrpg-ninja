@@ -567,6 +567,10 @@ try {
     await bob.goto(back);
     await until('Bob returned', async () => (await phase(bob)) === 'in', 60000);
     await openFiles(bob);
+    // A sent file waits for Bob's answer. Nothing is in his files before Accept.
+    await until('Bob is asked', () => has(bob, '[data-copy-offer="Gift.png"] [data-act=copy-accept]'), 30000);
+    if ((await listed(bob))?.includes('Gift.png')) throw new Error('the file arrived before Bob accepted it');
+    await click(bob, '[data-copy-offer="Gift.png"] [data-act=copy-accept]');
     await until('Bob received his copy', async () => (await listed(bob))?.includes('Gift.png'));
     await until('delivery confirmed', async () => !await pending());
     const gifts = (await listed(bob)).filter(name => name.startsWith('Gift'));
