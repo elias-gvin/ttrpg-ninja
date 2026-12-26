@@ -74,8 +74,9 @@ export interface JoinLink {
   id?: string;
   /** Secret that proves the link is the current one for this player or guest link. */
   key?: string;
-  /** Personal invitation only. Keep the signing secret off all peer messages. */
+  /** The GM's public key. The page obeys only a GM page that proves it holds the matching secret. */
   pin?: string;
+  /** Personal invitation only. Keep the signing secret off all peer messages. */
   proof?: SeatRule;
   seatSecret?: string;
   /** The GM's stream ID. With it, the GM's page decides who is let in. */
@@ -97,6 +98,9 @@ export interface JoinLink {
 export function cleanId(text: string): string {
   return text.replace(/[^A-Za-z0-9_]/g, '_');
 }
+
+/** A link to one player's seat. Guest, spectator and recording links all name a guest link. */
+const personal = (link: JoinLink) => !!(link.id && link.key && link.gm && !link.guest && !link.role && !link.rec);
 
 export function parseLink(hash: string): JoinLink | null {
   const p = new URLSearchParams(hash.replace(/^#/, ''));
@@ -128,17 +132,20 @@ export function parseLink(hash: string): JoinLink | null {
     const who = p.get('who');
     if (who) link.rec.who = cleanId(who);
   }
-  if (link.id && link.key && link.gm && !link.guest && !link.role && !link.rec && p.has('pin')) {
-    const pin = p.get('pin')!;
-    const secret = p.get('secret');
-    const proof = {
-      id: link.id, revision: Number(p.get('rev')), keyHash: p.get('kh'),
-      publicKey: p.get('pk'), signature: p.get('sig'),
-    };
-    if (!/^[a-zA-Z0-9_-]{87}$/.test(pin) || !secret || !/^[a-zA-Z0-9_-]{1,256}$/.test(secret) || !validRule(proof)) return null;
+  const pin = p.get('pin');
+  if (pin !== null && link.gm && link.key && (link.guest || personal(link))) {
+    if (!/^[a-zA-Z0-9_-]{87}$/.test(pin)) return null;
     link.pin = pin;
-    link.proof = proof;
-    link.seatSecret = secret;
+    if (!link.guest) {
+      const secret = p.get('secret');
+      const proof = {
+        id: link.id!, revision: Number(p.get('rev')), keyHash: p.get('kh'),
+        publicKey: p.get('pk'), signature: p.get('sig'),
+      };
+      if (!secret || !/^[a-zA-Z0-9_-]{1,256}$/.test(secret) || !validRule(proof)) return null;
+      link.proof = proof;
+      link.seatSecret = secret;
+    }
   }
   const receive = videoRequest(p.get('receive'));
   if (receive && (link.rec || (receive !== 'best' && receive !== 'call'))) link.receive = receive;
@@ -170,7 +177,9 @@ export function buildLink(base: string, link: JoinLink): string {
     if (!link.rec.names) p.set('names', '0');
     if (!link.rec.sound) p.set('sound', '0');
   }
-  if (link.pin && link.proof?.keyHash && link.seatSecret && link.proof.id === link.id && !link.guest && !link.rec && !link.role) {
+  if (link.pin && link.gm && link.key && link.guest) {
+    p.set('pin', link.pin);
+  } else if (link.pin && personal(link) && link.proof?.keyHash && link.seatSecret && link.proof.id === link.id) {
     p.set('pin', link.pin);
     p.set('rev', String(link.proof.revision));
     p.set('kh', link.proof.keyHash);

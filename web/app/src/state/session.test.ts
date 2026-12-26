@@ -108,7 +108,7 @@ import { prepareAccess } from './access';
 import { readArchive, validRecord } from './archive';
 import { parseLink } from '../protocol/link';
 import { CHECK_MS, EMPTY_MS, GM_AWAY_MS } from './tableClock';
-import { newGame, newPlayer, playerLink, type Game } from './game';
+import { guestLink, newGame, newPlayer, playerLink, recordingLink, type Game } from './game';
 import { BELL_TEXT, FileProblem, MEDIA_TIMEOUT_MS, Session } from './session';
 import { memoryDisk, FilesHost } from './files';
 
@@ -2398,6 +2398,45 @@ describe('one table across sessions', () => {
     expect([a.gmPresent, a.phase, a.canAskGm]).toEqual([true, 'in', true]);
     expect(a.visible().map(p => p.id)).toEqual([game.gmId]);
     expect(gm.roster.has(game.players[0].id)).toBe(true);
+  });
+
+  it('guest, spectator and recording links greet only a GM page that proves the invitation key', async () => {
+    const { host } = await setup();
+    const visit = (entry: 'guest' | 'watch' | 'rec', id: string, pinned = true) => {
+      const base = 'https://table.example/';
+      const url = entry === 'rec' ? recordingLink(base, game, { show: 'all', names: true, sound: true })
+        : guestLink(base, game, game.guestLinks.find(g => g.id === entry)!);
+      const link = parseLink(new URL(url).hash)!;
+      expect(link.pin).toBe(game.access!.pin);
+      return new Session({
+        room: link.room, password: link.password, id, name: id, gmId: link.gm, key: link.key,
+        guest: link.guest, watch: link.role === 'watch', pin: pinned ? link.pin : undefined,
+      });
+    };
+    const Bare = (roomModule as unknown as { Room: new (o: object) => {
+      join(): Promise<void>; leave(): Promise<void>; onMessage: (msg: { t: string; from: string }) => void;
+    } }).Room;
+    const impostor = new Bare({ room: game.room, id: game.gmId, name: 'Not the GM' });
+    const got: { t: string; from: string }[] = [];
+    impostor.onMessage = msg => got.push(msg);
+    await impostor.join();
+    const pages = [visit('guest', 'g_guest_1'), visit('watch', 'g_watch_1'), visit('rec', 'g_rec_1')];
+    // A link copied before invitations carried the key still works, without the check.
+    const old = visit('guest', 'g_guest_old', false);
+    await join(...pages, old);
+    await discover(...pages, old);
+    expect(new Set(got.filter(m => m.t === 'hello').map(m => m.from))).toEqual(new Set(['g_guest_old']));
+    expect(new Set(got.filter(m => m.t === 'challenge').map(m => m.from))).toEqual(new Set(['g_guest_1', 'g_watch_1', 'g_rec_1']));
+    expect(pages.map(p => [p.phase, p.gmPresent])).toEqual(pages.map(() => ['waiting', false]));
+    expect(old.gmPresent).toBe(true);
+
+    await impostor.leave();
+    const gm = host(Date.now());
+    await join(gm);
+    await discover(gm, ...pages, old);
+    expect(pages.map(p => p.gmPresent)).toEqual([true, true, true]);
+    expect([...pages, old].map(p => p.phase)).toEqual(['in', 'in', 'in', 'in']);
+    expect(pages.map(p => p.gmRefused)).toEqual([false, false, false]);
   });
 
   it('joins without starting, admits temporary links only during play, and stays after End', async () => {

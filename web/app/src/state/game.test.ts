@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { parseLink } from '../protocol/link';
+import { buildLink, parseLink } from '../protocol/link';
 import { parse, PROTOCOL } from '../protocol/messages';
+import { prepareAccess } from './access';
 import { admit, guestLink, linksChanged, newGame, newGuestKey, newPlayer, normalize, playerLink, recordingLink, resetLinks, slug } from './game';
 
 function game() {
@@ -33,6 +34,42 @@ describe('game', () => {
     expect(link.role).toBe('watch');
     expect(link.guest).toBe(guest.id);
     expect(link.id).toBeUndefined();
+  });
+});
+
+describe('the GM’s key in invitations', () => {
+  const base = 'https://t.example/app/';
+  const pinOf = (url: string) => parseLink(new URL(url).hash)?.pin;
+
+  it('every kind of invitation carries the same key, and resetting links keeps it', async () => {
+    const { g, ivan, guest, watch } = game();
+    const ready = await prepareAccess(g);
+    const pin = ready.access!.pin;
+    const rec = { show: 'all' as const, names: true, sound: true };
+    const links = (x: typeof ready) => [
+      playerLink(base, x, x.players[0]), guestLink(base, x, x.guestLinks[0]), guestLink(base, x, x.guestLinks[1]), recordingLink(base, x, rec),
+    ];
+    expect(links(ready).map(pinOf)).toEqual([pin, pin, pin, pin]);
+    // A game that was never prepared has no key yet: its links work as before.
+    expect([guestLink(base, g, guest), guestLink(base, g, watch), recordingLink(base, g, rec), playerLink(base, g, ivan)].map(pinOf))
+      .toEqual([undefined, undefined, undefined, undefined]);
+    // An OBS source keeps its address for the life of the game: neither reset changes the key.
+    const reset = await prepareAccess(resetLinks(ready));
+    expect(links(reset).map(pinOf)).toEqual([pin, pin, pin, pin]);
+    expect(pinOf(recordingLink(base, newGuestKey(ready, 'rec'), rec))).toBe(pin);
+  });
+
+  it('a shared link keeps the key through Invitation settings, and a damaged key makes the link invalid', async () => {
+    const { g } = game();
+    const ready = await prepareAccess(g);
+    const url = guestLink(base, ready, ready.guestLinks[1]);
+    const link = parseLink(new URL(url).hash)!;
+    expect(link).toMatchObject({ guest: 'watch', role: 'watch', pin: ready.access!.pin });
+    expect([link.proof, link.seatSecret]).toEqual([undefined, undefined]);
+    expect(pinOf(buildLink(url, { ...link, receive: 'low' }))).toBe(ready.access!.pin);
+    expect(parseLink(new URL(url.replace(/pin=[^&]{4}/, 'pin=!!!!')).hash)).toBeNull();
+    const bare = parseLink(new URL(url.replace(/&pin=[^&]+/, '')).hash)!;
+    expect([bare.guest, bare.pin]).toEqual(['watch', undefined]);
   });
 });
 

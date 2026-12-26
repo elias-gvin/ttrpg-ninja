@@ -17,7 +17,7 @@ interface IO {
 
 /**
  * Every link names the GM's stream ID, and whoever joins first under that ID gets it.
- * A personal link also carries the GM's public key. A page with such a link treats a
+ * An invitation also carries the GM's public key. A page with such a link treats a
  * connection as the GM's only after it signed this page's fresh nonce with that key.
  * The check is per connection: a GM who reloads proves the key again.
  */

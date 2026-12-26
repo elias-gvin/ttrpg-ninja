@@ -173,8 +173,9 @@ export function newGuestKey(game: Game, id: string): Game {
 /** How a guest player is shown to everyone, so nobody takes them for a listed player. */
 export const guestName = (name: string): string => `${name || 'Guest'} (Guest)`;
 
+/** Every invitation names the GM and carries the GM's public key, so its page can check who answers as the GM. */
 function common(game: Game): JoinLink {
-  return { room: game.room, password: game.password, game: game.name, gm: game.gmId };
+  return { room: game.room, password: game.password, game: game.name, gm: game.gmId, pin: game.access?.pin };
 }
 
 export function playerLink(base: string, game: Game, p: Player): string {
@@ -182,7 +183,7 @@ export function playerLink(base: string, game: Game, p: Player): string {
   const seatSecret = game.access?.secrets[p.id];
   return buildLink(base, {
     ...common(game), id: p.id, key: p.key, name: p.name,
-    ...(proof && seatSecret ? { pin: game.access!.pin, proof, seatSecret } : {}),
+    ...(proof && seatSecret ? { proof, seatSecret } : {}),
   });
 }
 

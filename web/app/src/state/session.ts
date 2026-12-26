@@ -356,8 +356,8 @@ export class Session {
   get isGm(): boolean { return !!this.opts.gm; }
   get gmId(): string | undefined { return this.opts.gm ? this.opts.id : this.opts.gmId; }
   /**
-   * True when the GM's page is connected (always, on the GM's own page). For a personal
-   * link that means connected and proved to be the GM's, see gmUuid.
+   * True when the GM's page is connected (always, on the GM's own page). For a link with
+   * the GM's key that means connected and proved to be the GM's, see gmUuid.
    */
   get gmPresent(): boolean {
     if (this.isGm) return true;
@@ -373,8 +373,8 @@ export class Session {
   }
   /**
    * The GM's connection: the only one this page greets, obeys as the GM and sends private
-   * things to. A personal link accepts the claim only after the GM's key was proved on it.
-   * Other links carry no key and trust the stream ID, as the group trusts its members.
+   * things to. A link with the GM's key accepts the claim only after that key was proved
+   * on it. A link copied before invitations carried the key trusts the stream ID.
    */
   private get gmUuid(): string | undefined {
     const uuid = this.gmClaim;
