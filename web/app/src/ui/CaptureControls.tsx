@@ -86,12 +86,8 @@ function useBoardCapture(c: Capture, session: Session, enabled: boolean) {
       if (!surface?.width || !surface.height) return;
       const scale = Math.min(1280 / surface.width, 720 / surface.height);
       const w = surface.width * scale, h = surface.height * scale;
-      // Excalidraw pre-filters images in dark mode to compensate for the canvas's CSS filter.
-      // drawImage only sees the raw pixels, so apply that CSS filter to the captured board.
-      ctx.save();
-      ctx.filter = getComputedStyle(surface).filter;
+      // The static canvas already contains the displayed board colors.
       ctx.drawImage(surface, (1280 - w) / 2, (720 - h) / 2, w, h);
-      ctx.restore();
       const ink = document.querySelector<HTMLCanvasElement>('[data-board="gm"] .marks-layer:not([hidden])');
       if (ink?.width && ink.height) ctx.drawImage(ink, (1280-w)/2, (720-h)/2, w, h);
     };

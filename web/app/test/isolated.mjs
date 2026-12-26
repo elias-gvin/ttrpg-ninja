@@ -96,8 +96,8 @@ try {
       return window.boardColors(img);
     }, png);
   };
-  const checkMap = ({ warm, green, light, dark }, theme) => {
-    assert.ok(warm > 500 && green > 500, `Map colors in ${theme} theme: ${warm} warm, ${green} green pixels`);
+  const checkMap = ({ yellow, blue, light, dark }, theme) => {
+    assert.ok(yellow > 500 && blue > 500, `Map colors in ${theme} theme: ${yellow} yellow, ${blue} blue pixels`);
     assert.ok(theme === 'light' ? light > dark : dark > light, `Canvas contrast in ${theme} theme`);
   };
   const mountPeer = async on => {
@@ -113,12 +113,15 @@ try {
     return [context, peer];
   };
 
+  assert.equal(JSON.parse(saved).files.mapFile.dataURL, await page.evaluate(() => window.originalMap));
   const [playerContext, player] = await mountPeer('viewer');
   const [obsContext, obs] = await mountPeer('recordBoard');
   await page.evaluate(() => window.deviceTheme('light'));
   checkMap(await pixels(page, 'light'), 'light');
   await page.evaluate(() => window.deviceTheme('dark'));
   checkMap(await pixels(page, 'dark'), 'dark');
+  await page.evaluate(() => window.deviceTheme('light'));
+  checkMap(await pixels(page, 'light'), 'light');
   checkMap(await pixels(player, 'light'), 'light');
   checkMap(await pixels(obs, 'dark'), 'dark');
   await player.evaluate(() => window.tableTheme('dark'));
@@ -133,7 +136,7 @@ try {
   await playerContext.close();
   await obsContext.close();
   await page.bringToFront();
-  console.log('The editor, player and OBS display the local theme and legible map colors. Theme switches do not remount or save the board.');
+  console.log('The editor, player and OBS display the local theme and original map colors. Theme switches do not remount or save the board.');
 
   await page.evaluate(() => window.mountBoard(true, true));
   for (const theme of ['dark', 'light']) {
@@ -152,7 +155,7 @@ try {
   await page.evaluate(() => window.setBoardHidden(true));
   await page.waitForFunction(() => {
     const frame = window.boardColors(window.boardVideo);
-    return frame.light > 100 && !frame.warm && !frame.green && !frame.ink;
+    return frame.light > 100 && !frame.yellow && !frame.blue && !frame.ink;
   }, { timeout: 5000 });
   await page.evaluate(() => window.setBoardHidden(false));
   await page.waitForFunction(() => window.boardColors(window.boardVideo).ink > 100);

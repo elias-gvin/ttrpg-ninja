@@ -3,6 +3,7 @@ import { join, relative, sep } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { publicGuide } from './guide/build.mjs';
+import { boardRenderer } from './boardRenderer';
 
 /**
  * Excalidraw's fonts (the board, N10), served from this site under excalidraw-assets/
@@ -65,7 +66,7 @@ function cameraSegmentation(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), excalidrawFonts(), publicGuide(), cameraSegmentation()],
+  plugins: [react(), boardRenderer(), excalidrawFonts(), publicGuide(), cameraSegmentation()],
   optimizeDeps: { include: ['@mediapipe/tasks-vision'] },
   // Relative paths, so the built site works from any folder of a static host.
   base: './',

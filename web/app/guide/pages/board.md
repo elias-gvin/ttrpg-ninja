@@ -12,7 +12,7 @@ The session log records when you hide and show the board. Opening a file private
 
 - **Show → Board** immediately shares the saved working scene, including changes you prepared privately. **Show → Nothing** closes the board. To reopen it safely for more edits, choose **Prepare board privately** again.
 - **Save as…** keeps a separate copy before replacing a scene. Duplicate names get distinct copies. Opening a map from **Files** starts privately if the board is closed. An open board keeps its current visibility.
-- **Show grid** publishes grid lines. Players and spectators can pan and zoom independently, then use **Back to GM**. An OBS board source follows the GM's viewport automatically. Your local theme affects how the map looks on your screen. An enforced game theme applies across the table.
+- **Show grid** publishes grid lines. Players and spectators can pan and zoom independently, then use **Back to GM**. An OBS board source follows the GM's viewport automatically. Your theme changes the board background and drawings. Imported photos and map images keep their original colors. An enforced game theme applies across the table.
 - **Share screen** presents a browser tab, window or display. Check the selected source for private material before sharing.
 
 ## Mark a published scene

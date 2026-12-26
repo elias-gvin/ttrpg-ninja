@@ -75,11 +75,12 @@ const map = document.createElement('canvas');
 map.width = 220;
 map.height = 130;
 const mapContext = map.getContext('2d');
-mapContext.fillStyle = '#d07147';
+mapContext.fillStyle = '#0057a5';
 mapContext.fillRect(0, 0, 220, 130);
-mapContext.fillStyle = '#417752';
+mapContext.fillStyle = '#fedb01';
 mapContext.fillRect(20, 20, 160, 90);
 const mapFile = { id: 'mapFile', mimeType: 'image/png', dataURL: map.toDataURL(), created: 1 };
+window.originalMap = mapFile.dataURL;
 window.sceneReports = 0;
 window.boardWrites = 0;
 
@@ -134,16 +135,18 @@ window.boardColors = source => {
   const ctx = canvas.getContext('2d');
   ctx.drawImage(source, 0, 0);
   const rgba = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-  let warm = 0, green = 0, light = 0, dark = 0, ink = 0;
+  // Screenshots must match the source. Video frames can round during YUV conversion.
+  const tolerance = source.videoWidth ? 10 : 1;
+  let yellow = 0, blue = 0, light = 0, dark = 0, ink = 0;
   for (let i = 0; i < rgba.length; i += 4) {
     const [r, g, b] = [rgba[i], rgba[i + 1], rgba[i + 2]];
-    if (r > g + 35 && g > b + 12 && r > 165) warm++;
-    if (g > r + 28 && g > b + 18) green++;
+    if (Math.max(Math.abs(r - 254), Math.abs(g - 219), Math.abs(b - 1)) <= tolerance) yellow++;
+    if (Math.max(r, Math.abs(g - 87), Math.abs(b - 165)) <= tolerance) blue++;
     if (r + g + b > 650) light++;
     if (r + g + b < 160) dark++;
     if (Math.abs(r - 37) < 14 && Math.abs(g - 25) < 14 && Math.abs(b - 189) < 14) ink++;
   }
-  return { warm, green, light, dark, ink };
+  return { yellow, blue, light, dark, ink };
 };
 
 window.calls = [];
