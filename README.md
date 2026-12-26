@@ -24,13 +24,13 @@ npm run dev
 
 Open [the local table](http://127.0.0.1:5173/). See the [app guide](web/app/README.md) for storage, feature flags, tests and build commands.
 
-Use `develop` and [Conventional Commits](web/codex-docs/hosting.md#conventional-commits), for example `fix(chat): wrap long filenames`. Run `npm run verify` in `web/app` before publishing. App changes update the test site automatically. [Production releases](web/codex-docs/hosting.md#production-releases) require a new version tag.
+Use `develop` and [Conventional Commits](web/docs/hosting.md#conventional-commits), for example `fix(chat): wrap long filenames`. Run `npm run verify` in `web/app` before publishing. App changes update the test site automatically. [Production releases](web/docs/hosting.md#production-releases) require a new version tag.
 
 ## Project notes
 
-- [Documentation guide](web/codex-docs/README.md) · [Glossary](web/codex-docs/glossary.md) · [Wishes](web/codex-docs/wishes.md) · [Decisions](web/codex-docs/decisions.md)
-- [Test site](https://develop.ttrpg-ninja.pages.dev/) from `develop` for disposable games · [Branches and releases](web/codex-docs/hosting.md)
-- [Original requirements and design history](web/codex-docs/archive/README.md)
+- [Documentation guide](web/docs/README.md) · [Glossary](web/docs/glossary.md) · [Wishes](web/docs/wishes.md) · [Decisions](web/docs/decisions.md)
+- [Test site](https://develop.ttrpg-ninja.pages.dev/) from `develop` for disposable games · [Branches and releases](web/docs/hosting.md)
+- [Original requirements and design history](web/docs/archive/README.md)
 
 ## License
 

@@ -24,7 +24,7 @@ Open [the GM page](http://127.0.0.1:5173/) in desktop Chromium, Chrome or Edge. 
 | `npm run test:live` | Serve the existing build on port 5463 and check real VDO.Ninja signalling, guest admission, switching devices and chat attachments |
 | `npm run test:live -- https://develop.ttrpg-ninja.pages.dev/` | Run that same scenario against the published `develop` preview |
 
-Browser checks use Puppeteer Core. Set `CHROME` to your Chromium executable if it differs from `/usr/bin/chromium`. The local tests start their own servers on ports 5438, 5426, 5447 and 5473. The live test uses separate profiles, a disposable workspace and generated media. It contacts an external service, so run it separately after transport changes. See [release checks](../codex-docs/hosting.md) and [manual rehearsal](../codex-docs/playtest.ru.md).
+Browser checks use Puppeteer Core. Set `CHROME` to your Chromium executable if it differs from `/usr/bin/chromium`. The local tests start their own servers on ports 5438, 5426, 5447 and 5473. The live test uses separate profiles, a disposable workspace and generated media. It contacts an external service, so run it separately after transport changes. See [release checks](../docs/hosting.md) and [manual rehearsal](../docs/playtest.ru.md).
 
 For manual testing, [open a disposable GM workspace](http://127.0.0.1:5173/#store=test&fake=1). The browser retains this workspace across reloads. `fake=1` supplies synthetic devices and `auto=1` skips the join form. Use test invitations only.
 
@@ -42,7 +42,7 @@ The board keeps a local recovery draft until the folder write succeeds. If the d
 
 [public/config.js](public/config.js) is a public script read on page load. Serve it with revalidation, keep secrets out of it and reload all participants and OBS sources between games after a protocol update.
 
-The checked-in configuration enables the optional [Chromium music extension](../chromium-music/README.md) integration, temporary board annotations, adaptive bitrate and changes to active OBS streams. Peer sync, browser recording and SFU are off. Recording still requires individual consent when enabled. The [feature flags](../codex-docs/technology.md#feature-flags) describe fallback values when keys are absent. An [optional camera relay](../codex-docs/relay.md) also needs configured endpoints.
+The checked-in configuration enables backup of players’ files to the GM, the optional [Chromium music extension](../chromium-music/README.md) integration, temporary board annotations, adaptive bitrate and changes to active OBS streams. Browser recording and SFU are off. Recording still requires individual consent when enabled. The [feature flags](../docs/technology.md#feature-flags) describe fallback values when keys are absent. An [optional camera relay](../docs/relay.md) also needs configured endpoints.
 
 ## Code map
 
@@ -54,4 +54,4 @@ The checked-in configuration enables the optional [Chromium music extension](../
 - [Board delivery](src/state/board.ts) tracks each viewer. [Board saves](src/state/boardSaves.ts) serializes folder writes and manages local recovery.
 - [Table](src/ui/Table.tsx) assembles the views. [Call media](src/ui/useCallMedia.ts), [microphone](src/ui/useMicrophone.ts), [settings](src/ui/useTableSettings.ts) and [controls](src/ui/TableControls.tsx) have separate lifecycles.
 
-See the [design guide](../codex-docs/README.md) for intent and the [earlier manual](../codex-docs/archive/app-manual.md) for the history behind individual behaviors.
+See the [design guide](../docs/README.md) for intent and the [earlier manual](../docs/archive/app-manual.md) for the history behind individual behaviors.

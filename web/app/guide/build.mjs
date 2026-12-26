@@ -62,7 +62,7 @@ const articlePath = (slug) => slug === 'index' ? '' : `${slug}/`;
 
 function parseArticle(section, slug, description) {
   const source = read(`pages/${slug}.md`).trim() + '\n';
-  if (/\bcodex-docs\b|\b(?:localhost|127\.0\.0\.1)(?=[:/])[\S]*[?#]|(?:[#?&](?:room|pass|k|key|token|pin|secret|gm|watch|guest|rec)=)|\b(?:BEGIN [A-Z ]*PRIVATE KEY|github_pat_[a-z\d_]+|gh[pousr]_[a-z\d]+)\b/i.test(source)) {
+  if (/(?:\.\.\/)+docs\/|\bweb\/docs\b|\b(?:localhost|127\.0\.0\.1)(?=[:/])[\S]*[?#]|(?:[#?&](?:room|pass|k|key|token|pin|secret|gm|watch|guest|rec)=)|\b(?:BEGIN [A-Z ]*PRIVATE KEY|github_pat_[a-z\d_]+|gh[pousr]_[a-z\d]+)\b/i.test(source)) {
     throw new Error(`Guide ${slug}: remove private references or credentials`);
   }
   const tokens = markdown.lexer(source);

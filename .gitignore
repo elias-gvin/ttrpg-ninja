@@ -9,3 +9,6 @@ result-*
 # The GM's real presets: they contain room names and passwords.
 # This directory is its own local git repository.
 /presets/
+
+# Local settings of coding tools.
+/.claude/

@@ -34,7 +34,7 @@ export function fitGrid(n: number, boxW: number, boxH: number, gap = GAP, aspect
 }
 
 /**
- * Grid with a shared screen or the board (2026-12-19, Claude's choice, the GM has not
+ * Grid with a shared screen or the board (2026-12-19, the assistant's choice, the GM has not
  * chosen): the shared thing takes a place GRID_SHARE_SPAN cells wide and high, the faces
  * flow around it. 1 puts it back to one cell like a face (as before).
  */
