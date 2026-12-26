@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { allocate, priority, UploadBudget } from './bandwidth';
+import { allocate, priority, upload, UploadBudget } from './bandwidth';
 
 it('defaults to proportional, respects every request and redistributes unused capacity', () => {
   const pair = [{kbps:1000, recording:false}, {kbps:2000, recording:true}];
@@ -9,6 +9,11 @@ it('defaults to proportional, respects every request and redistributes unused ca
   expect(allocate(pair, 4000, 'call')).toEqual([1000,2000]);
   expect(allocate(pair.slice(1), 250, 'call')).toEqual([250]);
   expect(allocate([], 0, 'call')).toEqual([]);
+});
+
+it('has no budget until the device\'s owner picks one', () => {
+  expect([undefined, null, 0, '', 5001, '5000'].map(upload)).toEqual([null, null, null, null, null, null]);
+  expect([1000, 2500, 5000, 10000].map(upload)).toEqual([1000, 2500, 5000, 10000]);
 });
 
 it('ignores a single spike, backs off and gradually recovers', () => {

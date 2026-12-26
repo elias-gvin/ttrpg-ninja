@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { relayConfig } from '../rtc/relay';
-import { PRIORITIES } from '../rtc/bandwidth';
+import { PRIORITIES, UPLOAD_CHOICES, upload } from '../rtc/bandwidth';
 import { Diagnostics, type Sample } from '../rtc/diagnostics';
 import { features } from '../config';
 import { loadPrefs, savePrefs, type Prefs } from '../state/prefs';
@@ -46,8 +46,9 @@ export function MediaSettings({ session, watch }: { session: Session | null; wat
           </select>
         </label>)}
       {!watch && features.adaptiveBitrate && <label>Total upload budget
-        <select value={prefs.uploadKbps ?? 5000} onChange={e => save({uploadKbps:Number(e.target.value)})}>
-          {[1000,2500,5000,10000].map(n => <option key={n} value={n}>{n/1000} Mbps</option>)}
+        <select data-set="upload-budget" value={upload(prefs.uploadKbps) ?? ''} onChange={e => save({uploadKbps:Number(e.target.value) || undefined})}>
+          <option value="">No limit</option>
+          {UPLOAD_CHOICES.map(n => <option key={n} value={n}>{n/1000} Mbps</option>)}
         </select>
       </label>}
     </details>

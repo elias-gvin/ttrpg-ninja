@@ -150,7 +150,12 @@ export class Room {
 
   priority: Priority = 'proportional';
   audioQuality: AudioQuality = 'auto';
-  readonly budget = features.adaptiveBitrate ? new UploadBudget(upload(loadPrefs().uploadKbps)) : null;
+  /** Only for a device whose owner chose a total upload budget. */
+  readonly budget = Room.chosenBudget();
+  private static chosenBudget(): UploadBudget | null {
+    const kbps = features.adaptiveBitrate ? upload(loadPrefs().uploadKbps) : null;
+    return kbps ? new UploadBudget(kbps) : null;
+  }
   /** Room video quality, as the GM set it (N1). */
   private quality: Quality = 'auto';
   /** Only admitted recorders may request a video preset independent of the call. */

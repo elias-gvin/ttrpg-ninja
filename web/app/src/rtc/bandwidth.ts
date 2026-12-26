@@ -5,7 +5,10 @@ export const PRIORITIES: { id: Priority; label: string }[] = [
   { id: 'recording', label: 'Recording' },
 ];
 export const priority = (p: unknown): Priority => p === 'call' || p === 'recording' ? p : 'proportional';
-export const upload = (v: unknown) => v === 1000 || v === 2500 || v === 10000 ? v : 5000;
+/** The total upload budgets a device can choose, in kbps. */
+export const UPLOAD_CHOICES = [1000, 2500, 5000, 10000];
+/** The budget this device chose, or null: no budget, and the browser adapts each connection by itself. */
+export const upload = (v: unknown): number | null => UPLOAD_CHOICES.includes(v as number) ? v as number : null;
 
 interface Demand { kbps: number; recording: boolean }
 

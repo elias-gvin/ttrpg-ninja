@@ -959,9 +959,9 @@ const AUDIO_WHAT: Record<AudioQuality, string> = {
 };
 
 const PRIORITY_WHAT: Record<Priority, string> = {
-  proportional: 'Reduce call and OBS video proportionally.',
-  call: 'Keep call video clearer when upload is limited.',
-  recording: 'Keep OBS video clearer when upload is limited.',
+  proportional: 'On a device that set an upload budget, reduce call and OBS video proportionally.',
+  call: 'On a device that set an upload budget, keep call video clearer.',
+  recording: 'On a device that set an upload budget, keep OBS video clearer.',
 };
 
 /** The most people at the table with which Auto still sends a big tile at full size (from the rule itself, never typed). */

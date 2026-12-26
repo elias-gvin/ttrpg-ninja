@@ -19,6 +19,9 @@ try {
     window.tableConfig = {features:{adaptiveBitrate:true, liveStreamReconfiguration:true,sfu:true},
       sfu:{whip:'https://demo.invalid/whip/{stream}',whep:'https://demo.invalid/whep/{stream}'}};
     const {Room} = await import('/src/rtc/room.ts');
+    // No budget until the device's owner picks one.
+    if (new Room({room:'local',id:'gm',name:'GM'}).budget) throw new Error('budget without a choice');
+    localStorage.setItem('table.prefs.v1', JSON.stringify({uploadKbps: 5000}));
     const room = new Room({room:'local',id:'gm',name:'GM'});
     const canvas = document.createElement('canvas');
     const pen = canvas.getContext('2d');

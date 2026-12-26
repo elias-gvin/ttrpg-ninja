@@ -9,7 +9,7 @@ Nothing here is decided by this page. Write the answer under each item. Then mov
 | # | Subject | Needs an answer | State |
 | --- | --- | --- | --- |
 | 1 | Seats are checked, the GM was not | No | Answered on 26 December |
-| 2 | Feature flags are on | Yes | Open |
+| 2 | Feature flags are on | No | Answered on 26 December |
 | 3 | Who is “the group” | No | Built on `feat/gm-check-shared-links` |
 | 4 | Updates come from the development site | Before the first stable release | Reminder |
 | 5 | The release flow was never run | Before the first stable release | Reminder |
@@ -66,7 +66,7 @@ Each recommendation below is the reviewer’s. It is a proposal.
 
 Proposed rule: a flag may be on at the development site to be tried. Before a release, each flag that is on is either confirmed from a real session or switched off. The question to the GM: which of the four has run in a real session?
 
-**Your answer:**
+**Your answer:** The three harmless flags stay on. `adaptiveBitrate` stays on too, but its budget is now a choice: **Total upload budget** starts at **No limit**, and only a device whose owner picks a number gets the shared budget (GM, 26 December 2026). Before, every device got 5 Mbps without being asked.
 
 ## 3. Who is “the group”
 
