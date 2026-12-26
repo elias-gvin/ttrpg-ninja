@@ -159,7 +159,7 @@ describe('messages', () => {
     const base = { t: 'roster' as const, startedAt: 1, gmName: 'GM', people: [] };
     const on = parse(make<RosterMsg>('gm', { ...base, board: true }));
     expect(on.ok && (on.msg as RosterMsg).board).toBe(true);
-    const both = parse(make<RosterMsg>('gm', { ...base, board: true, screen: true }));
+    const both = parse(make<RosterMsg>('gm', { ...base, board: true, screen: true, screenFeed: 'gm_abcdefghij_screen' }));
     expect(both.ok && (both.msg as RosterMsg).board).toBeUndefined();
     const boardId = crypto.randomUUID();
     const live = parse(make<RosterMsg>('gm', { ...base, board: true, boardId }));
@@ -187,10 +187,28 @@ describe('messages', () => {
 
   it('the roster says "music" only as true (N12)', () => {
     const base = { t: 'roster' as const, startedAt: 1, gmName: 'GM', people: [] };
-    const on = parse(make<RosterMsg>('gm', { ...base, music: true, screen: true }));
+    const feeds = { screenFeed: 'gm_abcdefghij_screen', musicFeed: 'gm_abcdefghij_music' };
+    const on = parse(make<RosterMsg>('gm', { ...base, music: true, screen: true, ...feeds }));
     expect(on.ok && (on.msg as RosterMsg).music).toBe(true);
     const odd = parse({ ...make<RosterMsg>('gm', base), music: 1 });
     expect(odd.ok && (odd.msg as RosterMsg).music).toBeUndefined();
+  });
+
+  it('a roster names the stream of a screen share and of music, and only the GM\'s own', () => {
+    const base = { t: 'roster' as const, startedAt: 1, gmName: 'GM', people: [] };
+    const read = (extra: object) => {
+      const r = parse(make<RosterMsg>('gm', { ...base, ...extra }));
+      return r.ok ? [(r.msg as RosterMsg).screenFeed, (r.msg as RosterMsg).musicFeed] : 'refused';
+    };
+    expect(read({ screen: true, screenFeed: 'gm_abcdefghij_screen' })).toEqual(['gm_abcdefghij_screen', undefined]);
+    expect(read({ music: true, musicFeed: 'gm_abcdefghij_music' })).toEqual([undefined, 'gm_abcdefghij_music']);
+    // No name, a fixed name, a name of someone else, or the name of the other kind: nothing to fetch.
+    for (const screenFeed of [undefined, 'gm_screen', 'p1_abcdefghij_screen', 'gm_abcdefghij_music', 'gm_abc_screen', 'gm_ABCDEFGHIJ_screen']) {
+      expect(read({ screen: true, screenFeed })).toBe('refused');
+    }
+    expect(read({ music: true })).toBe('refused');
+    // A name without its screen or music is dropped.
+    expect(read({ screenFeed: 'gm_abcdefghij_screen', musicFeed: 'gm_abcdefghij_music' })).toEqual([undefined, undefined]);
   });
 });
 

@@ -8,6 +8,7 @@
 import { nowPlaying, type NowPlaying } from './nowPlaying';
 import { isRecShow, type RecShow } from './link';
 import { channelId } from '../rtc/relay';
+import { isFeed } from '../rtc/feeds';
 import { INK_CHUNK, INK_PARTS, validEdit, type Edit } from '../state/marks';
 import { validSync, type SyncBody } from '../state/replicas';
 import { validCapture, type CaptureBody } from '../state/capture';
@@ -32,6 +33,8 @@ import { allowed, FILE_ERRORS, kindOf, MAX_LISTED, MAX_PICTURE_BYTES, sentMax, v
 // 11: the archive feed carries versioned music observations instead of inferred replays.
 // 12: a page whose invitation carries the GM's key greets the GM only after the GM's page proved it.
 //     An older GM page would never answer, and the player would wait with no hint to reload.
+//     The roster also names the streams of the GM's screen and music. An older page would look
+//     for them under a fixed name and show nothing.
 export const PROTOCOL = 12;
 
 interface Base {
@@ -104,8 +107,10 @@ export interface RosterMsg extends Base, RosterSettings {
   /** Only request receipts from pages that advertise them. */
   chatReceipts?: true;
   t: 'roster'; startedAt: number | null; closed?: number; closedAt?: number; gmName: string; people: RosterEntry[];
-  /** The GM is sharing a screen: fetch the GM's screen stream and show it. */
+  /** The GM is sharing a screen: fetch the stream `screenFeed` and show it. */
   screen?: boolean;
+  /** The stream ID of this screen share (rtc/feeds.ts). Always with `screen`. */
+  screenFeed?: string;
   relay?: string;
   /** The GM shows the board (N10): ask for it with "bget" and show it in the middle. Never with `screen`. */
   board?: true;
@@ -114,8 +119,10 @@ export interface RosterMsg extends Base, RosterSettings {
   /** Changes on reveal so even a viewer that missed the pause requests a full scene. */
   boardId?: string;
   ink?: string;
-  /** The GM sends music (N12): fetch the GM's music stream and play it. An older page ignores it. */
+  /** The GM sends music (N12): fetch the stream `musicFeed` and play it. */
   music?: true;
+  /** The stream ID of this music (rtc/feeds.ts). Always with `music`. */
+  musicFeed?: string;
   musicId?: string;
   trackRevision?: number;
 }
@@ -378,6 +385,11 @@ export function parse(data: unknown): Parsed {
       }
       if (d.startedAt === null && (d.screen || d.music || d.board || d.boardHidden)) return bad;
       if (typeof d.screen !== 'boolean') delete d.screen;
+      // A screen or music without the name of its stream cannot be fetched.
+      if (d.screen && !isFeed(d.screenFeed, d.from, 'screen')) return bad;
+      if (d.music === true && !isFeed(d.musicFeed, d.from, 'music')) return bad;
+      if (!d.screen) delete d.screenFeed;
+      if (d.music !== true) delete d.musicFeed;
       if (d.theme !== 'dark' && d.theme !== 'light') delete d.theme;
       // Colours from another page go into the page's style: only two plain "#rrggbb" values.
       const c = d.custom as Record<string, unknown> | undefined;

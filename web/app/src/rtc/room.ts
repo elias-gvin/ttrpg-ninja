@@ -12,6 +12,7 @@ import { UploadBudget, allocate, upload, type Priority } from './bandwidth';
 
 import VDONinjaSDK from '@vdoninja/sdk';
 import type { RoomWant } from '../protocol/link';
+import { feedId, isAnyFeed } from './feeds';
 import { make, parse, type BigMsg, type ByeMsg, type MediaMsg, type Msg, type PingMsg } from '../protocol/messages';
 import { MUSIC_KBPS, musicSdp } from './music';
 import { AUDIO_KBPS, capFor, tighter, limitCap, shouldTell, type AudioQuality, type Cap, type Quality, type RecordingQuality, type VideoRequest } from './quality';
@@ -425,16 +426,19 @@ export class Room {
     return true;
   }
 
-  /** The stream ID a person's screen share goes out under. */
-  static screenId(personId: string): string {
-    return `${personId}_screen`;
-  }
+  /**
+   * The stream IDs this page's screen share and music go out under (see feedId). Set only
+   * once the stream is published: a name told to the room earlier could still be taken.
+   */
+  localScreenId: string | null = null;
+  localMusicId: string | null = null;
 
   /** Send a screen (or tab, or window) to the room as a second stream of this page. */
   async shareScreen(stream: MediaStream): Promise<void> {
     if (this.stoppedBecauseLeft(stream)) throw new Error('This page has left the table.');
     await this.stopScreen();
     const sdk = new VDONinjaSDK({ password: this.opts.password || undefined, salt: 'vdo.ninja' });
+    const id = feedId(this.opts.id, 'screen');
     this.screenSdk = sdk;
     this.localScreen = stream;
     // Sharpness over smoothness: text on a shared screen must stay readable (N1).
@@ -443,7 +447,8 @@ export class Room {
     try {
       await sdk.connect();
       await sdk.joinRoom({ room: this.opts.room });
-      await sdk.publish(stream, { streamID: Room.screenId(this.opts.id), label: `${this.opts.name} (screen)` });
+      await sdk.publish(stream, { streamID: id, label: `${this.opts.name} (screen)` });
+      if (this.screenSdk === sdk) this.localScreenId = id;
     } catch (err) {
       if (this.screenSdk === sdk) await this.stopScreen();
       throw err;
@@ -456,20 +461,21 @@ export class Room {
     if (!sdk && !stream) return;
     this.screenSdk = null;
     this.localScreen = null;
+    this.localScreenId = null;
     stream?.getTracks().forEach((t) => t.stop());
     this.onChange();
     await sdk?.disconnect().catch(() => undefined);
   }
 
   /**
-   * Fetch this person's screen share, or stop fetching (null). Safe to call again and
-   * again with the same answer: it only acts on a change, and tries again when a share
-   * that should be there has not arrived after a few seconds.
+   * Fetch the screen share announced under this stream ID, or stop fetching (null). Safe
+   * to call again and again with the same answer: it only acts on a change, and tries
+   * again when a share that should be there has not arrived after a few seconds.
    */
-  watchScreen(personId: string | null): void {
+  watchScreen(feed: string | null): void {
     const sdk = this.sdk;
     const screen = this.opts.want?.screen ?? 'full';
-    const id = this.admitted && personId && screen !== 'none' ? Room.screenId(personId) : null;
+    const id = this.admitted && feed && screen !== 'none' ? feed : null;
     if (!sdk) return;
     if (id !== this.screenWanted) {
       if (this.screenWanted) this.dropScreen(true);
@@ -500,11 +506,6 @@ export class Room {
 
   // --- music (N12) ---
 
-  /** The stream ID a person's music goes out under. */
-  static musicId(personId: string): string {
-    return `${personId}_music`;
-  }
-
   /**
    * Send music to the room as its own stream: an SDK object of its own (one publish per
    * object, M0), sound only, asked for at MUSIC_KBPS in stereo. The tracks are stopped
@@ -515,6 +516,7 @@ export class Room {
     await this.stopMusic();
     const sdk = new VDONinjaSDK({ password: this.opts.password || undefined, salt: 'vdo.ninja' });
     stereoAnswers(sdk);
+    const id = feedId(this.opts.id, 'music');
     this.musicSdk = sdk;
     this.localMusic = stream;
     this.onChange();
@@ -532,8 +534,9 @@ export class Room {
       await still();
       // audioBitrate caps the sender at that many kbps (the SDK sets maxBitrate on it);
       // the answer's fmtp (stereoAnswers) makes the encoder aim for it.
-      await sdk.publish(stream, { streamID: Room.musicId(this.opts.id), label: `${this.opts.name} (music)`, audioBitrate: MUSIC_KBPS });
+      await sdk.publish(stream, { streamID: id, label: `${this.opts.name} (music)`, audioBitrate: MUSIC_KBPS });
       await still();
+      this.localMusicId = id;
     } catch (err) {
       if (this.musicSdk === sdk) await this.stopMusic();
       throw err;
@@ -546,15 +549,16 @@ export class Room {
     if (!sdk && !stream) return;
     this.musicSdk = null;
     this.localMusic = null;
+    this.localMusicId = null;
     stream?.getTracks().forEach((t) => t.stop());
     this.onChange();
     await sdk?.disconnect().catch(() => undefined);
   }
 
-  /** Fetch this person's music, or stop (null). Repeatable, like watchScreen. */
-  watchMusic(personId: string | null): void {
+  /** Fetch the music announced under this stream ID, or stop (null). Repeatable, like watchScreen. */
+  watchMusic(feed: string | null): void {
     const sdk = this.sdk;
-    const id = this.admitted && personId && this.opts.want?.music !== false ? Room.musicId(personId) : null;
+    const id = this.admitted && feed && this.opts.want?.music !== false ? feed : null;
     if (!sdk) return;
     if (id !== this.musicWanted) {
       if (this.musicWanted) this.dropMusic(true);
@@ -770,7 +774,7 @@ export class Room {
 
   /** Extra streams of a person (screen, music) come in later milestones. */
   private isPerson(id: string): boolean {
-    return id !== this.opts.id && !id.endsWith('_screen') && !id.endsWith('_music');
+    return id !== this.opts.id && !isAnyFeed(id);
   }
 
   private async view(id: string | null | undefined, uuid?: string): Promise<void> {
@@ -867,12 +871,12 @@ export class Room {
       if (d.streamID && d.streamID === this.screenWanted && !this.screen) {
         // The share we were told about has just appeared: fetch it now, not at the next retry.
         this.screenTried = 0;
-        this.watchScreen(this.screenWanted.slice(0, -'_screen'.length));
+        this.watchScreen(this.screenWanted);
         return;
       }
       if (d.streamID && d.streamID === this.musicWanted && !this.music) {
         this.musicTried = 0;
-        this.watchMusic(this.musicWanted.slice(0, -'_music'.length));
+        this.watchMusic(this.musicWanted);
         return;
       }
       void this.view(d.streamID, d.uuid);

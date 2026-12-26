@@ -53,33 +53,44 @@ vi.mock('../rtc/room', () => {
     }
     // Screen share: the fake keeps only who shares and who watches whom.
     localScreen: unknown = null;
+    localScreenId: string | null = null;
     screen: unknown = null;
     watching: string | null = null;
-    async shareScreen(stream: unknown) { this.localScreen = stream; this.onChange(); }
-    async stopScreen() { this.localScreen = null; this.onChange(); }
-    watchScreen(id: string | null) {
-      if (id === this.watching) return;
-      this.watching = id;
-      const from = id ? rooms.get(this.opts.room)?.get(id) : undefined;
-      this.screen = from?.localScreen ?? null;
+    /** A new stream name in the shape of rtc/feeds.ts. */
+    private feed(kind: string) { return `${this.opts.id}_${String(++FakeRoom.feeds).padStart(10, 'x')}_${kind}`; }
+    static feeds = 0;
+    private sharer(feed: string | null, id: 'localScreenId' | 'localMusicId') {
+      return feed ? [...rooms.get(this.opts.room)?.values() ?? []].find(r => r[id] === feed) : undefined;
+    }
+    async shareScreen(stream: unknown) {
+      this.localScreen = stream;
+      this.localScreenId = this.feed('screen');
+      this.onChange();
+    }
+    async stopScreen() { this.localScreen = this.localScreenId = null; this.onChange(); }
+    watchScreen(feed: string | null) {
+      if (feed === this.watching) return;
+      this.watching = feed;
+      this.screen = this.sharer(feed, 'localScreenId')?.localScreen ?? null;
       this.onChange();
     }
     // Music (N12): the same, for the music stream.
     localMusic: unknown = null;
+    localMusicId: string | null = null;
     music: unknown = null;
     musicWatching: string | null = null;
     musicFails = false;
     async shareMusic(stream: unknown) {
       if (this.musicFails) throw new Error('no room');
       this.localMusic = stream;
+      this.localMusicId = this.feed('music');
       this.onChange();
     }
-    async stopMusic() { this.localMusic = null; this.onChange(); }
-    watchMusic(id: string | null) {
-      if (id === this.musicWatching) return;
-      this.musicWatching = id;
-      const from = id ? rooms.get(this.opts.room)?.get(id) : undefined;
-      this.music = from?.localMusic ?? null;
+    async stopMusic() { this.localMusic = this.localMusicId = null; this.onChange(); }
+    watchMusic(feed: string | null) {
+      if (feed === this.musicWatching) return;
+      this.musicWatching = feed;
+      this.music = this.sharer(feed, 'localMusicId')?.localMusic ?? null;
       this.onChange();
     }
     buffered() { return 0; }
@@ -113,6 +124,9 @@ import { BELL_TEXT, FileProblem, MEDIA_TIMEOUT_MS, Session } from './session';
 import { memoryDisk, FilesHost } from './files';
 
 const settle = () => new Promise((r) => setTimeout(r, 30));
+/** The stream name a page's screen share or music goes out under now. */
+const feedOf = (s: Session, kind: 'screen' | 'music') =>
+  (s.room as unknown as Record<string, string | null>)[kind === 'screen' ? 'localScreenId' : 'localMusicId'];
 const tick = (...all: Session[]) => { for (const s of all) (s.room as unknown as { onTick(): void }).onTick(); };
 
 let game: Game;
@@ -640,6 +654,7 @@ describe('chat through the GM', () => {
 
 describe('music (N12)', () => {
   const musicWatching = (s: Session) => (s.room as unknown as { musicWatching: string | null }).musicWatching;
+  const feed = feedOf;
   const fakeStream = {} as MediaStream;
 
   it('the GM starts music: the roster says so, every page fetches it, and lets go when it stops', async () => {
@@ -652,12 +667,17 @@ describe('music (N12)', () => {
     expect(t.gm.musicStream).toBe(fakeStream);
     for (const s of [t.a, t.b, t.w]) {
       expect(s.musicOn).toBe(true);
-      expect(musicWatching(s)).toBe(game.gmId);
+      expect(musicWatching(s)).toBe(feed(t.gm, 'music'));
       expect(s.musicStream).toBe(fakeStream);
     }
     // Switching the source keeps the music on and is not a new start in the log.
+    // The new stream has a new name, and the pages follow it.
+    const first = feed(t.gm, 'music');
     expect(await t.gm.startMusic(fakeStream, 'tab')).toBe(true);
     expect(t.gm.musicSource).toBe('tab');
+    await settle();
+    expect(feed(t.gm, 'music')).not.toBe(first);
+    expect([t.a, t.b, t.w].map(musicWatching)).toEqual(Array(3).fill(feed(t.gm, 'music')));
     expect(log).toContainEqual({ type: 'music', version: 2, action: 'switch', source: 'tab' });
     await t.gm.stopMusic();
     await settle();
@@ -867,6 +887,7 @@ describe('music (N12)', () => {
 
 describe('screen share, theme and names during the game', () => {
   const watching = (s: Session) => (s.room as unknown as { watching: string | null }).watching;
+  const feed = feedOf;
 
   it('the GM shares: players and spectators fetch the GM screen, and let go when it stops', async () => {
     const t = await table();
@@ -877,7 +898,7 @@ describe('screen share, theme and names during the game', () => {
     expect(t.gm.screenStream).not.toBeNull();
     for (const s of [t.a, t.b, t.w]) {
       expect(s.screenOn).toBe(true);
-      expect(watching(s)).toBe(game.gmId);
+      expect(watching(s)).toBe(feed(t.gm, 'screen'));
       expect(s.screenStream).not.toBeNull();
     }
     await t.gm.stopShare();
@@ -888,6 +909,25 @@ describe('screen share, theme and names during the game', () => {
       expect(s.screenStream).toBeNull();
     }
     expect(log.filter((e) => e.type === 'share').map((e) => (e as { on: boolean }).on)).toEqual([true, false]);
+  });
+
+  it('a page fetches only the stream the GM\'s page named, not one that another page sends as the GM\'s', async () => {
+    const t = await table();
+    const fakeStream = {} as MediaStream;
+    // Bob's changed page sends a screen and music under names that look like the GM's.
+    const bob = t.b.room as unknown as Record<string, unknown>;
+    Object.assign(bob, {
+      localScreen: 'fake screen', localScreenId: `${game.gmId}_screen`,
+      localMusic: 'fake music', localMusicId: `${game.gmId}_music`,
+    });
+    await settle();
+    expect([t.a.screenStream, t.a.musicStream, watching(t.a)]).toEqual([null, null, null]);
+    await t.gm.startShare();
+    expect(await t.gm.startMusic(fakeStream, 'device')).toBe(true);
+    await settle();
+    expect(watching(t.a)).toBe(feed(t.gm, 'screen'));
+    expect(t.a.screenStream).not.toBe('fake screen');
+    expect(t.a.musicStream).toBe(fakeStream);
   });
 
   it('only the GM can share', async () => {

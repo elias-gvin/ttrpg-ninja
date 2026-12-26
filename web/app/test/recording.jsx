@@ -91,7 +91,8 @@ Room.prototype.join = async function () {
   const startedAt = Date.now();
   const send = msg => this.onMessage({ ...msg, from: 'gm' }, 'gm');
   window.scene = mode => {
-    send({ t: 'roster', startedAt, gmName: 'GM', music: true, screen: mode === 'screen', board: mode === 'board',
+    send({ t: 'roster', startedAt, gmName: 'GM', music: true, musicFeed: 'gm_abcdefghij_music',
+      screen: mode === 'screen', screenFeed: 'gm_abcdefghij_screen', board: mode === 'board',
       people: [{ id: 'rec', role: 'watch', name: 'OBS', rec: true }, { id: 'ann', role: 'player', name: 'Ann' }] });
     if (mode === 'board') {
       send({ t: 'board', id: 'map', i: 0, n: 1, data: JSON.stringify({ k: 'els', full: true, bg: '#fff3bf', grid: { gridModeEnabled: true, gridSize: 24, gridStep: 4 },

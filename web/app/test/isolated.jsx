@@ -275,7 +275,8 @@ window.recordMusic = () => {
   window.music = new MediaStream();
   Room.prototype.join = async function () {
     this.peers.set('gm', { id: 'gm', uuid: 'uid', name: 'GM', stream: new MediaStream() });
-    this.onMessage({ t: 'roster', from: 'gm', startedAt: 1, gmName: 'GM', music: true, screen: true,
+    this.onMessage({ t: 'roster', from: 'gm', startedAt: 1, gmName: 'GM', music: true, musicFeed: 'gm_abcdefghij_music',
+      screen: true, screenFeed: 'gm_abcdefghij_screen',
       people: [{ id: 'rec', role: 'watch', name: 'OBS', rec: true }] }, 'uid');
   };
   Room.prototype.watchMusic = function () { this.music = window.music; };
@@ -298,7 +299,7 @@ window.recordMix = (show = 'all', sound = true) => {
   Room.prototype.join = async function () {
     const gm = { id: 'gm', uuid: 'uid', name: 'GM', stream: new MediaStream(), mic: true, cam: false };
     this.peers.set('gm', gm);
-    this.onMessage({ t: 'roster', from: 'gm', startedAt: Date.now(), gmName: 'GM', music: true,
+    this.onMessage({ t: 'roster', from: 'gm', startedAt: Date.now(), gmName: 'GM', music: true, musicFeed: 'gm_abcdefghij_music',
       people: [{ id: 'rec', role: 'watch', name: 'OBS', rec: true }] }, 'uid');
     window.addMic = () => {
       gm.stream = window.gmVoice;

@@ -828,7 +828,7 @@ try {
     const music = new AudioContext().createMediaStreamDestination().stream;
     room.watchMusic = id => { room.music = id ? music : null; };
     room.onMessage(make(gm, {
-      t: 'roster', startedAt: Date.now(), gmName: 'GM', music: true,
+      t: 'roster', startedAt: Date.now(), gmName: 'GM', music: true, musicFeed: `${gm}_abcdefghij_music`,
       people: [{ id: params.get('id'), name: 'Ann', role: 'player' }],
     }), 'local-gm');
     room.trySend = msg => msg.t === 'say';

@@ -867,14 +867,18 @@ export class Session {
     this.emit();
   }
 
+  /** A player's page: the streams of the GM's screen and music, as the GM's own page named them. */
+  private feeds: { screen?: string; music?: string } = {};
+
   /** A player's page: fetch the GM's screen and music (N12) while the roster says there are. */
   private syncScreen(): void {
-    const gmId = this.opts.gmId;
-    if (this.opts.gm || !gmId) return;
+    if (this.opts.gm || !this.opts.gmId) return;
     if (!this.screenOn) this.allowScreen = false;
     if (!this.musicOn) this.allowMusic = false;
-    this.room.watchScreen(this.phase === 'in' && this.screenOn && this.gmPresent && (!this.saveData || this.allowScreen) ? gmId : null);
-    this.room.watchMusic(this.phase === 'in' && this.musicOn && this.gmPresent && (!this.saveData || this.allowMusic) ? gmId : null);
+    const live = this.phase === 'in' && this.gmPresent;
+    const { screen = null, music = null } = this.feeds;
+    this.room.watchScreen(live && this.screenOn && (!this.saveData || this.allowScreen) ? screen : null);
+    this.room.watchMusic(live && this.musicOn && (!this.saveData || this.allowMusic) ? music : null);
   }
 
   // --- files and notes (N11) ---
@@ -1846,10 +1850,10 @@ export class Session {
     this.applyCaps();
     const roster = make<RosterMsg>(this.opts.id, {
       t: 'roster', chatReceipts: true, startedAt: this.startedAt, closed: this.clock.closed, closedAt: this.clock.closedAt, gmName: this.gmName, people: [...this.roster.values()],
-      ...(this.screenOn ? { screen: true } : {}),
+      ...(this.screenOn && this.room.localScreenId ? { screen: true, screenFeed: this.room.localScreenId } : {}),
       ...(this.boardHidden ? { boardHidden: true as const } : {}),
       ...(this.boardLive ? { board: true as const, boardId: this.boardId, ink:this.layer.scene ? this.ink : '' } : {}),
-      ...(this.musicOn ? { music: true as const, ...this.tracks?.announcement } : {}),
+      ...(this.musicOn && this.room.localMusicId ? { music: true as const, musicFeed: this.room.localMusicId, ...this.tracks?.announcement } : {}),
       ...settings,
     });
     // Waiting links receive no information about the people at an idle table.
@@ -2122,6 +2126,7 @@ export class Session {
     this.gmName = msg.gmName;
     this.screenOn = !!msg.screen;
     this.musicOn = !!msg.music;
+    this.feeds = { screen: msg.screenFeed, music: msg.musicFeed };
     const board = !!msg.board;
     if (this.boardLive && (!board || this.boardId !== msg.boardId)) {
       this.boardClient.reset();

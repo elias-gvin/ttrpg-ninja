@@ -12,6 +12,8 @@ const mock = vi.hoisted(() => ({
   sendData: vi.fn((_msg: unknown, _uuid?: string) => true),
   announce: vi.fn(),
   published: null as MediaStream | null,
+  publishedAs: [] as (string | undefined)[],
+  publishing: null as Promise<void> | null,
   events: new EventTarget(),
   connections: new Map<string, Record<string, unknown>>(),
 }));
@@ -26,7 +28,11 @@ vi.mock('@vdoninja/sdk', () => ({
     async connect() {}
     async disconnect() {}
     joinRoom = mock.joinRoom;
-    async publish(stream: MediaStream) { mock.published = stream; }
+    async publish(stream: MediaStream, o?: { streamID?: string }) {
+      await mock.publishing;
+      mock.published = stream;
+      mock.publishedAs.push(o?.streamID);
+    }
     async removeTrack(track: MediaStreamTrack) { mock.published?.removeTrack(track); }
     async replaceTrack(old: MediaStreamTrack, next: MediaStreamTrack) {
       mock.published!.removeTrack(old);
@@ -46,6 +52,7 @@ class Stream {
   constructor(private tracks: Track[] = []) {}
   clone() { return new Stream(this.tracks.map(t => t.clone())); }
   getTracks() { return [...this.tracks]; }
+  getVideoTracks() { return this.tracks.filter(t => t.kind === 'video'); }
   removeTrack(t: Track) { this.tracks = this.tracks.filter(x => x !== t); }
   addTrack(t: Track) { this.tracks.push(t); }
 }
@@ -60,6 +67,8 @@ beforeEach(() => {
   mock.events = new EventTarget();
   mock.connections.clear();
   mock.published = null;
+  mock.publishedAs = [];
+  mock.publishing = null;
   vi.stubGlobal('MediaStream', Stream);
   vi.stubGlobal('window', new EventTarget());
 });
@@ -176,8 +185,8 @@ describe('waiting room media', () => {
     await room.replaceTrack(preview.getTracks()[1], new Track('video') as unknown as MediaStreamTrack);
     room.setMedia({ mic: true, cam: false });
     expect(enabled()).toEqual([false, false]);
-    room.watchScreen('gm');
-    room.watchMusic('gm');
+    room.watchScreen('gm_abcdefghij_screen');
+    room.watchMusic('gm_abcdefghij_music');
     expect(mock.view).not.toHaveBeenCalled();
     const early = new Track('audio');
     event('track', { streamID: 'gm', uuid, track: early });
@@ -204,11 +213,11 @@ describe('waiting room media', () => {
     expect(mock.published).toBeNull();
     expect(mock.view).not.toHaveBeenCalled();
     room.setAdmitted(true);
-    room.watchMusic('gm');
-    room.watchScreen('gm');
+    room.watchMusic('gm_abcdefghij_music');
+    room.watchScreen('gm_abcdefghij_screen');
     expect(mock.view.mock.calls).toEqual([
       ['gm', { audio: false, video: false }],
-      ['gm_music', { audio: true, video: false }],
+      ['gm_abcdefghij_music', { audio: true, video: false }],
     ]);
     await room.leave();
   });
@@ -223,6 +232,30 @@ describe('waiting room media', () => {
     expect(mock.published).toBe(preview);
     await room.leave();
   });
+});
+
+it('sends a screen and music under a new name each time, known only once the stream is out', async () => {
+  const room = new Room({ room: 'table', id: 'gm', name: 'GM' });
+  let out = () => {};
+  mock.publishing = new Promise<void>(done => { out = done; });
+  const sharing = room.shareScreen(stream());
+  await Promise.resolve();
+  // A name told to the room before the stream is published could be taken by someone else.
+  expect(room.localScreenId).toBeNull();
+  out();
+  await sharing;
+  const first = room.localScreenId!;
+  expect(first).toMatch(/^gm_[a-z0-9]{10}_screen$/);
+  expect(mock.publishedAs).toEqual([first]);
+  await room.shareScreen(stream());
+  expect(room.localScreenId).toMatch(/^gm_[a-z0-9]{10}_screen$/);
+  expect(room.localScreenId).not.toBe(first);
+  await room.shareMusic(stream());
+  expect(room.localMusicId).toMatch(/^gm_[a-z0-9]{10}_music$/);
+  expect(mock.publishedAs).toEqual([first, room.localScreenId, room.localMusicId]);
+  await room.stopScreen();
+  await room.stopMusic();
+  expect([room.localScreenId, room.localMusicId]).toEqual([null, null]);
 });
 
 it('reports a seat conflict on a personal link and lets the user retry without kicking the first device', async () => {
