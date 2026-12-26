@@ -194,6 +194,15 @@ describe('messages', () => {
     expect(odd.ok && (odd.msg as RosterMsg).music).toBeUndefined();
   });
 
+  it('a vouch for a screen or music connection carries a kind and a token of the right shape', () => {
+    const read = (body: object) => parse({ ...make<RosterMsg>('gm', { t: 'roster', startedAt: 1, gmName: 'GM', people: [] }), ...body, people: undefined }).ok;
+    expect(read({ t: 'feed', kind: 'screen', token: 'a'.repeat(20) })).toBe(true);
+    expect(read({ t: 'feed', kind: 'music', token: 'a1'.repeat(10) })).toBe(true);
+    for (const body of [{ kind: 'camera', token: 'a'.repeat(20) }, { kind: 'screen', token: 'a'.repeat(19) }, { kind: 'screen', token: 'A'.repeat(20) }, { kind: 'screen' }]) {
+      expect(read({ t: 'feed', ...body })).toBe(false);
+    }
+  });
+
   it('a roster names the stream of a screen share and of music, and only the GM\'s own', () => {
     const base = { t: 'roster' as const, startedAt: 1, gmName: 'GM', people: [] };
     const read = (extra: object) => {

@@ -12,7 +12,7 @@ import { UploadBudget, allocate, upload, type Priority } from './bandwidth';
 
 import VDONinjaSDK from '@vdoninja/sdk';
 import type { RoomWant } from '../protocol/link';
-import { feedId, isAnyFeed } from './feeds';
+import { FEED_KINDS, FeedGate, feedId, feedToken, isAnyFeed, isFeedToken, type FeedKind } from './feeds';
 import { make, parse, type BigMsg, type ByeMsg, type MediaMsg, type Msg, type PingMsg } from '../protocol/messages';
 import { MUSIC_KBPS, musicSdp } from './music';
 import { AUDIO_KBPS, capFor, tighter, limitCap, shouldTell, type AudioQuality, type Cap, type Quality, type RecordingQuality, type VideoRequest } from './quality';
@@ -83,6 +83,11 @@ export interface RoomOptions {
    * on from that on a new connection; this room then stays out of the way.
    */
   onHandover?: (state: string) => boolean;
+  /**
+   * A connection opened this page's screen or music and was told `token` there. The caller
+   * says the same token on the connection that page knows this person by (see FeedGate).
+   */
+  onFeedViewer?: (kind: FeedKind, uuid: string, token: string) => void;
   /** What to fetch from the others; absent: everything (recording pages, N2). */
   want?: RoomWant;
   receive?: VideoRequest;
@@ -426,21 +431,34 @@ export class Room {
     return true;
   }
 
-  /**
-   * The stream IDs this page's screen share and music go out under (see feedId). Set only
-   * once the stream is published: a name told to the room earlier could still be taken.
-   */
+  /** The stream IDs this page's screen share and music go out under now (see feedId). */
   localScreenId: string | null = null;
   localMusicId: string | null = null;
+
+  /**
+   * Each connection that opens this page's screen or music gets a token of its own, on
+   * that connection. Only the two ends know it, so a viewer can tell this connection from
+   * another page's that sends under the same name (see FeedGate).
+   */
+  private greetViewers(sdk: SDK, kind: FeedKind): void {
+    sdk.addEventListener('dataChannelOpen', (e) => {
+      const uuid = (e as CustomEvent<{ uuid?: string }>).detail?.uuid;
+      if (!uuid || (kind === 'screen' ? this.screenSdk : this.musicSdk) !== sdk) return;
+      const token = feedToken();
+      sdk.sendData({ feed: token }, uuid);
+      this.opts.onFeedViewer?.(kind, uuid, token);
+    });
+  }
 
   /** Send a screen (or tab, or window) to the room as a second stream of this page. */
   async shareScreen(stream: MediaStream): Promise<void> {
     if (this.stoppedBecauseLeft(stream)) throw new Error('This page has left the table.');
     await this.stopScreen();
     const sdk = new VDONinjaSDK({ password: this.opts.password || undefined, salt: 'vdo.ninja' });
-    const id = feedId(this.opts.id, 'screen');
+    this.greetViewers(sdk, 'screen');
     this.screenSdk = sdk;
     this.localScreen = stream;
+    const id = this.localScreenId = feedId(this.opts.id, 'screen');
     // Sharpness over smoothness: text on a shared screen must stay readable (N1).
     for (const t of stream.getVideoTracks()) if (!t.contentHint) t.contentHint = 'detail';
     this.onChange();
@@ -448,7 +466,6 @@ export class Room {
       await sdk.connect();
       await sdk.joinRoom({ room: this.opts.room });
       await sdk.publish(stream, { streamID: id, label: `${this.opts.name} (screen)` });
-      if (this.screenSdk === sdk) this.localScreenId = id;
     } catch (err) {
       if (this.screenSdk === sdk) await this.stopScreen();
       throw err;
@@ -496,6 +513,7 @@ export class Room {
     if (stop && id) {
       try { this.sdk?.stopViewing(id); } catch { /* already gone */ }
     }
+    this.unbelieve('screen', id, this.screenUuid);
     this.screenUuid = null;
     this.screenTried = 0;
     if (this.screen) {
@@ -513,10 +531,13 @@ export class Room {
    */
   async shareMusic(stream: MediaStream): Promise<void> {
     if (this.stoppedBecauseLeft(stream)) throw new MusicCancelled();
-    await this.stopMusic();
+    // The new name is known before the old stream is gone, so a change of source
+    // never looks like "no music" to the table.
+    const id = this.localMusicId = feedId(this.opts.id, 'music');
+    await this.endMusic();
     const sdk = new VDONinjaSDK({ password: this.opts.password || undefined, salt: 'vdo.ninja' });
     stereoAnswers(sdk);
-    const id = feedId(this.opts.id, 'music');
+    this.greetViewers(sdk, 'music');
     this.musicSdk = sdk;
     this.localMusic = stream;
     this.onChange();
@@ -536,7 +557,6 @@ export class Room {
       // the answer's fmtp (stereoAnswers) makes the encoder aim for it.
       await sdk.publish(stream, { streamID: id, label: `${this.opts.name} (music)`, audioBitrate: MUSIC_KBPS });
       await still();
-      this.localMusicId = id;
     } catch (err) {
       if (this.musicSdk === sdk) await this.stopMusic();
       throw err;
@@ -544,12 +564,17 @@ export class Room {
   }
 
   async stopMusic(): Promise<void> {
+    this.localMusicId = null;
+    await this.endMusic();
+  }
+
+  /** Take the music stream down. Its name is the caller's to clear or replace. */
+  private async endMusic(): Promise<void> {
     const sdk = this.musicSdk;
     const stream = this.localMusic;
     if (!sdk && !stream) return;
     this.musicSdk = null;
     this.localMusic = null;
-    this.localMusicId = null;
     stream?.getTracks().forEach((t) => t.stop());
     this.onChange();
     await sdk?.disconnect().catch(() => undefined);
@@ -578,12 +603,52 @@ export class Room {
     if (stop && id) {
       try { this.sdk?.stopViewing(id); } catch { /* already gone */ }
     }
+    this.unbelieve('music', id, this.musicUuid);
     this.musicUuid = null;
     this.musicTried = 0;
     if (this.music) {
       this.music = null;
       this.onChange();
     }
+  }
+
+  // --- whose screen and music (see FeedGate) ---
+
+  private readonly gate = new FeedGate();
+
+  /** The sharing person's page, on the connection this page knows it by, vouched for a token. */
+  vouchFeed(kind: FeedKind, token: string): void {
+    this.gate.vouch(kind, token);
+    this.believeFeeds();
+  }
+
+  /** Show a screen or play music from the connection that the sharer's page vouched for. */
+  private believeFeeds(): void {
+    for (const kind of FEED_KINDS) {
+      const screen = kind === 'screen';
+      const wanted = screen ? this.screenWanted : this.musicWanted;
+      const believed = screen ? this.screenUuid : this.musicUuid;
+      const uuid = this.gate.source(kind, believed);
+      if (!uuid || !wanted || uuid === believed) continue;
+      if (screen) [this.screen, this.screenUuid] = [null, uuid];
+      else [this.music, this.musicUuid] = [null, uuid];
+      for (const track of this.gate.take(uuid, wanted)) this.feedTrack(kind, track);
+      this.onChange();
+    }
+  }
+
+  private feedTrack(kind: FeedKind, track: MediaStreamTrack): void {
+    if (kind === 'screen') {
+      const keep = (this.screen?.getTracks() ?? []).filter((t) => t.kind !== track.kind && t.readyState === 'live');
+      this.screen = new MediaStream([...keep, track]);
+    } else if (track.kind === 'audio') this.music = new MediaStream([track]);
+    else return;
+    this.onChange();
+  }
+
+  private unbelieve(kind: FeedKind, feed: string | null, uuid: string | null): void {
+    this.gate.forget(kind, feed);
+    if (uuid) this.gate.gone(uuid);
   }
 
   private closeViewer() {
@@ -661,6 +726,7 @@ export class Room {
     this.screen = null;
     this.musicWanted = null;
     this.music = null;
+    this.gate.reset();
     window.removeEventListener('pagehide', this.onPageHide);
     if (this.pinger) clearInterval(this.pinger);
     this.pinger = null;
@@ -895,19 +961,13 @@ export class Room {
         d.track.stop();
         return;
       }
-      if (d.streamID && d.streamID === this.screenWanted) {
-        const keep = (this.screen?.getTracks() ?? []).filter((t) => t.kind !== d.track.kind && t.readyState === 'live');
-        this.screen = new MediaStream([...keep, d.track]);
-        this.screenUuid = d.uuid;
-        this.onChange();
-        return;
-      }
-      if (d.streamID && d.streamID === this.musicWanted) {
-        if (d.track.kind !== 'audio') return;
-        this.music = new MediaStream([d.track]);
-        this.musicUuid = d.uuid;
-        this.onChange();
-        return;
+      const believed = d.uuid === this.screenUuid ? 'screen' : d.uuid === this.musicUuid ? 'music' : null;
+      if (believed) return this.feedTrack(believed, d.track);
+      if (d.streamID && (d.streamID === this.screenWanted || d.streamID === this.musicWanted)) {
+        // Any page in the room can send under this name. The track waits until the
+        // sharer's own page vouched for the connection it came on.
+        this.gate.hold(d.uuid, d.streamID, d.track);
+        return this.believeFeeds();
       }
       if (!d.streamID || !this.isPerson(d.streamID)) return;
       if (d.track.kind === 'video' && this.opts.saveData) { d.track.stop(); return; }
@@ -928,6 +988,11 @@ export class Room {
 
     on<{ data: unknown; uuid: string }>('dataReceived', (d) => {
       if (this.sdk !== sdk || this.seatStatus) return;
+      const said = (d.data as { feed?: unknown } | null)?.feed;
+      if (isFeedToken(said)) {
+        this.gate.hear(d.uuid, said);
+        return this.believeFeeds();
+      }
       if (this.handoff && d.data && typeof d.data === 'object' && 'move' in d.data) {
         void this.handoff.receive(d.data, d.uuid, (data, uuid) => sdk.sendData(data, uuid), () => {
           if (this.sdk !== sdk) return;
@@ -990,6 +1055,7 @@ export class Room {
       if (this.admitted && d.type === 'publisher') return;
       if (d.uuid === this.screenUuid) return this.dropScreen(false);
       if (d.uuid === this.musicUuid) return this.dropMusic(false);
+      this.gate.gone(d.uuid);
       for (const p of [...this.peers.values()]) if (p.uuid === d.uuid) this.drop(p.id);
     });
     on<{ streamID?: string; type?: string }>('connectionRecovering', (d) => {

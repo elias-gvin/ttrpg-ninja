@@ -8,7 +8,7 @@
 import { nowPlaying, type NowPlaying } from './nowPlaying';
 import { isRecShow, type RecShow } from './link';
 import { channelId } from '../rtc/relay';
-import { isFeed } from '../rtc/feeds';
+import { isFeed, isFeedToken, type FeedKind } from '../rtc/feeds';
 import { INK_CHUNK, INK_PARTS, validEdit, type Edit } from '../state/marks';
 import { validSync, type SyncBody } from '../state/replicas';
 import { validCapture, type CaptureBody } from '../state/capture';
@@ -33,8 +33,8 @@ import { allowed, FILE_ERRORS, kindOf, MAX_LISTED, MAX_PICTURE_BYTES, sentMax, v
 // 11: the archive feed carries versioned music observations instead of inferred replays.
 // 12: a page whose invitation carries the GM's key greets the GM only after the GM's page proved it.
 //     An older GM page would never answer, and the player would wait with no hint to reload.
-//     The roster also names the streams of the GM's screen and music. An older page would look
-//     for them under a fixed name and show nothing.
+//     The roster also names the streams of the GM's screen and music, and the GM's page vouches
+//     for the connections that carry them. An older page would show neither.
 export const PROTOCOL = 12;
 
 interface Base {
@@ -147,6 +147,8 @@ export type AccessMsg = Base & (
 );
 /** The GM's answer to a challenge: the nonce signed by the key that invitations carry. */
 export interface GmProofMsg extends Base { t: 'gmProof'; nonce: string; signature: string }
+/** The GM's page vouches for the connection that carries its screen or music: that connection said this token (rtc/feeds.ts). */
+export interface FeedMsg extends Base { t: 'feed'; kind: FeedKind; token: string }
 export interface TableState { startedAt: number | null; closed: number; gmAt: number }
 export interface PresenceMsg extends Base, TableState { t: 'presence'; name: string; chatReceipts?: true }
 /** Period is the session start time, or the negative of the last session ID between games. */
@@ -257,7 +259,7 @@ export interface MarksMsg extends Base { t:'marks'; ink:string; i:number; n:numb
 export interface InkRequest extends Base { t:'mget' }
 export interface EditMsg extends Base { t:'mark'; scene:string; edit:Edit }
 export interface RelayMsg extends Base { t:'relay'; channel:string; ready:boolean }
-export type Msg = GmProofMsg | TrackRequest | TrackMsg | DeleteMsg | InkRequest | RelayMsg | MarksMsg | EditMsg | CaptureMsg | SyncMsg | SpectatorMsg | ArchiveMsg | AccessMsg | PresenceMsg | TableChatMsg | ChatAckMsg | CopyMsg | MediaMsg | ByeMsg | PingMsg | HelloMsg | ApprovalMsg | SeatsMsg | RosterMsg | DeniedMsg | EndMsg | SayMsg | ChatMsg | PartMsg | GetMsg | GoneMsg | RingMsg | MuteMsg | BoardMsg | BoardViewMsg | BoardAckMsg | BoardGetMsg | FileReqMsg | FileResMsg | FilePartMsg | PicGetMsg | PicPartMsg | BigMsg;
+export type Msg = GmProofMsg | FeedMsg | TrackRequest | TrackMsg | DeleteMsg | InkRequest | RelayMsg | MarksMsg | EditMsg | CaptureMsg | SyncMsg | SpectatorMsg | ArchiveMsg | AccessMsg | PresenceMsg | TableChatMsg | ChatAckMsg | CopyMsg | MediaMsg | ByeMsg | PingMsg | HelloMsg | ApprovalMsg | SeatsMsg | RosterMsg | DeniedMsg | EndMsg | SayMsg | ChatMsg | PartMsg | GetMsg | GoneMsg | RingMsg | MuteMsg | BoardMsg | BoardViewMsg | BoardAckMsg | BoardGetMsg | FileReqMsg | FileResMsg | FilePartMsg | PicGetMsg | PicPartMsg | BigMsg;
 type Body<M extends Msg> = M extends Msg ? Omit<M, 'app' | 'v' | 'from'> : never;
 
 export function make<M extends Msg>(from: string, body: Body<M>): M {
@@ -310,6 +312,9 @@ export function parse(data: unknown): Parsed {
     case 'chatAck':
       if (!positive(d.period) || !positive(d.receipt)) return bad;
       return { ok: true, msg: d as unknown as ChatAckMsg };
+    case 'feed':
+      if ((d.kind !== 'screen' && d.kind !== 'music') || !isFeedToken(d.token)) return bad;
+      return { ok: true, msg: d as unknown as FeedMsg };
     case 'gmProof':
       if (typeof d.nonce !== 'string' || !/^[a-z0-9]{24}$/.test(d.nonce)
         || typeof d.signature !== 'string' || d.signature.length !== 86) return bad;

@@ -68,6 +68,9 @@ vi.mock('../rtc/room', () => {
       this.onChange();
     }
     async stopScreen() { this.localScreen = this.localScreenId = null; this.onChange(); }
+    /** Tokens the GM's page vouched for, as the real room would be told. */
+    vouched: [string, string][] = [];
+    vouchFeed(kind: string, token: string) { this.vouched.push([kind, token]); }
     watchScreen(feed: string | null) {
       if (feed === this.watching) return;
       this.watching = feed;
@@ -100,7 +103,7 @@ vi.mock('../rtc/room', () => {
     }
     send(msg: unknown, uuid?: string) {
       const copy = JSON.parse(JSON.stringify(msg));
-      if (['track','trackGet','hello','approval','denied','deleteChat','marks','mark','mget','spectators', 'archive', 'rules', 'proof', 'challenge', 'gmProof', 'presence', 'tableChat', 'chatAck', 'end'].includes(copy.t)) {
+      if (['track','trackGet','hello','approval','denied','deleteChat','marks','mark','mget','spectators', 'archive', 'rules', 'feed', 'proof', 'challenge', 'gmProof', 'presence', 'tableChat', 'chatAck', 'end'].includes(copy.t)) {
         expect(parse(copy).ok, copy.t).toBe(true);
       }
       for (const other of rooms.get(this.opts.room)?.values() ?? []) {
@@ -112,7 +115,7 @@ vi.mock('../rtc/room', () => {
   return { Room: FakeRoom, __reset: () => rooms.clear() };
 });
 
-import { make, parse, PROTOCOL, type SayMsg, type ChatMsg, type GmProofMsg, type PresenceMsg, type RosterMsg } from '../protocol/messages';
+import { make, parse, PROTOCOL, type FeedMsg, type SayMsg, type ChatMsg, type GmProofMsg, type PresenceMsg, type RosterMsg } from '../protocol/messages';
 import * as roomModule from '../rtc/room';
 import { chatFromLog, upsert, PART_CHARS, type ChatImage, type ChatItem, type LogEvent } from './chat';
 import { prepareAccess } from './access';
@@ -911,23 +914,24 @@ describe('screen share, theme and names during the game', () => {
     expect(log.filter((e) => e.type === 'share').map((e) => (e as { on: boolean }).on)).toEqual([true, false]);
   });
 
-  it('a page fetches only the stream the GM\'s page named, not one that another page sends as the GM\'s', async () => {
+  it('the GM\'s page vouches for its screen and music to each member on the connection that member checked, and to nobody else', async () => {
     const t = await table();
-    const fakeStream = {} as MediaStream;
-    // Bob's changed page sends a screen and music under names that look like the GM's.
-    const bob = t.b.room as unknown as Record<string, unknown>;
-    Object.assign(bob, {
-      localScreen: 'fake screen', localScreenId: `${game.gmId}_screen`,
-      localMusic: 'fake music', localMusicId: `${game.gmId}_music`,
-    });
+    const told = (s: Session) => (s.room as unknown as { vouched: [string, string][] }).vouched;
+    const connection = (s: Session) => (s.room as unknown as { uuid: string }).uuid;
+    const viewer = (t.gm.room as unknown as { opts: { onFeedViewer(kind: string, uuid: string, token: string): void } }).opts.onFeedViewer;
+    // Ann's page opened the screen and Bob's the music. Each hears only its own token.
+    viewer('screen', connection(t.a), 'a'.repeat(20));
+    viewer('music', connection(t.b), 'b'.repeat(20));
+    // A connection that is nobody at this table gets no answer.
+    const sent = vi.spyOn(t.gm.room, 'send');
+    viewer('screen', 'u-stranger', 'c'.repeat(20));
+    expect(sent).not.toHaveBeenCalled();
     await settle();
-    expect([t.a.screenStream, t.a.musicStream, watching(t.a)]).toEqual([null, null, null]);
-    await t.gm.startShare();
-    expect(await t.gm.startMusic(fakeStream, 'device')).toBe(true);
+    expect([told(t.a), told(t.b), told(t.w)]).toEqual([[['screen', 'a'.repeat(20)]], [['music', 'b'.repeat(20)]], []]);
+    // Only the GM's connection can vouch: Bob's changed page says the same words in the GM's name, and Ann's page ignores it.
+    t.b.room.send(make<FeedMsg>(game.gmId, { t: 'feed', kind: 'screen', token: 'd'.repeat(20) }), connection(t.a));
     await settle();
-    expect(watching(t.a)).toBe(feed(t.gm, 'screen'));
-    expect(t.a.screenStream).not.toBe('fake screen');
-    expect(t.a.musicStream).toBe(fakeStream);
+    expect(told(t.a)).toEqual([['screen', 'a'.repeat(20)]]);
   });
 
   it('only the GM can share', async () => {

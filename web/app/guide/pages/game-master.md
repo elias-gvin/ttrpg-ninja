@@ -42,7 +42,7 @@ The links you have sent keep working on both machines, because the keys behind t
 
 The table runs on one machine at a time. If it is still open on the first machine, the second says **The table is already open on another device**. Choose **Switch to this device**: the first machine leaves the table and the running session goes on with you. The players stay in it. Your chat so far, the board and the files come from the game folder on the machine you switched to, so a folder that was not copied starts empty. Show the board, share the screen and start music again after the switch. The session log continues in that folder.
 
-The switch needs an answer from the first machine. If it is off or has no connection, the table opens on the second machine without the running session, and that session ends for the players. Start a new one.
+The switch needs an answer from the first machine. If it is off or has no connection, the table opens on the second machine without the running session, and that session ends for the players. Start a new one. If the first machine is on but its page does not answer, the same message comes back: leave the table there first.
 
 If you add, remove or re-invite people on one machine, take `game.json` back to the other. Whoever has that file can run the game as the GM, so keep it private.
 

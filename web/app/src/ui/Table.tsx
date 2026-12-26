@@ -354,7 +354,7 @@ export function Table({ link, id, joined, onLeft, onMoved, onConflict, gm, topSl
         {draftRecovery.current && <label>Unsent draft<textarea readOnly value={draftRecovery.current} /></label>}
       </> : <>
         <p>{busy ? 'Contacting the other device…' : gm
-          ? 'Switching here disconnects the other device and carries on with its running session. The chat so far, the board and the files come from the game folder on this machine. Show the board, share the screen and start music again after the switch. If the other device does not answer, the table opens here without its session, and that session ends for the players.'
+          ? 'Switching here disconnects the other device and carries on with its running session. The chat so far, the board and the files come from the game folder on this machine. Show the board, share the screen and start music again after the switch. If the other device is off, the table opens here without its session, and that session ends for the players. If it is on but does not answer, this message comes back: leave the table there first.'
           : 'Switching here will disconnect the other device. If it is offline, wait a moment and retry.'}</p>
         <div className="row">
           <button className="primary" disabled={busy} onClick={() => void room.switchHere()}>Switch to this device</button>

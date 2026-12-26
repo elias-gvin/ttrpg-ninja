@@ -9,7 +9,7 @@ import { Membership } from './membership';
 import type { JoinRequest } from './guestApproval';
 import { make } from '../protocol/messages';
 import type {
-  AccessMsg, ApprovalMsg, GmProofMsg, BoardAckMsg, BoardGetMsg, BoardMsg, BoardViewMsg, CaptureMsg, ChatAckMsg,
+  AccessMsg, ApprovalMsg, FeedMsg, GmProofMsg, BoardAckMsg, BoardGetMsg, BoardMsg, BoardViewMsg, CaptureMsg, ChatAckMsg,
   ChatMsg, DeleteMsg, DeniedMsg, EditMsg, EndMsg,
   HelloMsg, InkRequest, MarksMsg, Msg, MuteMsg, PicGetMsg, PicPartMsg, PresenceMsg, RelayMsg,
   RingMsg, RosterMsg, RosterSettings, SayMsg, SeatsMsg, SpectatorMsg, SyncMsg, TableChatMsg,
@@ -30,6 +30,7 @@ import { recWant, type RecChoices } from '../protocol/link';
 import { captureScreen } from '../rtc/media';
 import { audioQuality, type Quality, type RecordingQuality, type VideoRequest } from '../rtc/quality';
 import { Room, type Peer } from '../rtc/room';
+import type { FeedKind } from '../rtc/feeds';
 import {
   MAX_TEXT, MAX_FILE_BYTES, MAX_IMAGE_BYTES,
   safeFileName, safeType, upsert, viewFor, type ChatFile, type ChatImage, type ChatItem, type Draft,
@@ -186,7 +187,8 @@ export class Session {
   constructor(private readonly opts: SessionOptions) {
     this.boardSaves = new BoardSaves(JSON.stringify([opts.room, opts.id]), text => this.saveBoardFile(text));
     this.room = new Room({ room: opts.room, password: opts.password, id: opts.id, name: opts.name, avatar: opts.avatar, pic: picOf(opts.avatar), watch: opts.watch, want: opts.rec && recWant(opts.rec), receive: opts.receive, sendLimit: opts.sendLimit, saveData: opts.saveData, waitForSession: !!(opts.guest || opts.watch),
-      seat: this.seatIdentity(opts), onHandover: state => this.carryOn(state) });
+      seat: this.seatIdentity(opts), onHandover: state => this.carryOn(state),
+      onFeedViewer: (kind, uuid, token) => this.vouchFeed(kind, uuid, token) });
     if (features.musicExtension) this.tracks = new MusicTracks(opts.id, this.members,
       (msg, uuid) => this.room.send(msg, uuid), () => this.emit(), opts.gm ? (output, event) => {
         if (this.musicOn && this.musicStream === output) this.log(event);
@@ -868,6 +870,16 @@ export class Session {
     else this.allowMusic = !this.allowMusic;
     this.syncScreen();
     this.emit();
+  }
+
+  /**
+   * GM: a page opened the screen or the music and was told a token on that connection. Say
+   * the same token on the connection that page checked as the GM's, so it knows the stream
+   * is this page's and not one that another page sends under the same name.
+   */
+  private vouchFeed(kind: FeedKind, uuid: string, token: string): void {
+    const member = [...this.roster.keys()].some(id => this.members.connection(id) === uuid);
+    if (this.opts.gm && member) this.room.send(make<FeedMsg>(this.opts.id, { t: 'feed', kind, token }), uuid);
   }
 
   /** A player's page: the streams of the GM's screen and music, as the GM's own page named them. */
@@ -1727,8 +1739,8 @@ export class Session {
   }
 
   /**
-   * GM: carry on with the session another device handed over. A session started on this
-   * page before that never reached the table, so only its log is closed.
+   * GM: carry on with the session another device handed over. A session of this page's
+   * own stops here without an End to the table, so only its log is closed.
    */
   private carryOn(state: string): boolean {
     const gm = this.opts.gm;
@@ -2184,6 +2196,7 @@ export class Session {
       return;
     }
     if (msg.t === 'roster') return this.applyRoster(msg, uuid);
+    if (msg.t === 'feed') return this.room.vouchFeed(msg.kind, msg.token);
     if (msg.t === 'denied') return this.reject(msg.reason === 'link' ? 'denied' : msg.reason);
     if (msg.t === 'end') {
       if (msg.startedAt === this.startedAt) this.finishPlay(msg.at);
