@@ -13,7 +13,7 @@
 //   removed/<game id>-<time>/ games the GM removed (moved here, never erased)
 
 import { prepareAccess, type GameAccess } from './access';
-import { FORMAT_VERSION, linksChanged, normalize, type Game } from './game';
+import { FORMAT_VERSION, gameFromFile, linksChanged, normalize, type Game } from './game';
 import { NoteVersions } from './noteVersions';
 import { copyStorage, occupied, separateFolders, type StorageChange } from './storageCopy';
 import { GM_FILES, sameName, validName, validPerson, type FileDisk, type FileEntry } from './files';
@@ -260,17 +260,14 @@ export class Store {
           this.misplaced.push({ folder, id: game.id, name: String(game.name ?? '') });
           continue;
         }
-        const current = normalize(game);
         if (game.formatVersion > FORMAT_VERSION) this.newer.add(game.id);
         if (this.frozen(game.id)) {
-          games.push(current);
+          games.push(normalize(game));
           continue;
         }
-        // A game made here gets its key when it is first saved. A file without one lost it
-        // (an old backup, a repair by hand): the key made now is another one, and the GM must know.
-        if (!game.access) current.rekeyed = new Date().toISOString();
+        const current = fromDisk(game);
         // Persist newly issued keys before exposing the first usable invitation.
-        games.push(await this.persist(current, linksChanged(game, current) || !game.access));
+        games.push(await this.persist(current, linksChanged(game, current) || !current.access));
       }
     }
     return games.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
@@ -278,6 +275,26 @@ export class Store {
 
   saveGame(game: Game): Promise<Game> {
     return this.persist(game, true);
+  }
+
+  /**
+   * Put a game.json saved on another machine into this folder as games/<game id>/game.json
+   * (G27). People, links, settings and the key come from the file. Files, the board and
+   * logs of a game already here stay. With a game of that ID already here it answers
+   * 'exists' unless `replace` is set: the caller asks first.
+   */
+  async addGame(text: string, replace = false): Promise<Game | 'exists'> {
+    const game = gameFromFile(text);
+    if (game.formatVersion > FORMAT_VERSION) throw new Error('This game was saved by a newer version of the app. Update the app here first.');
+    this.guard(game.id);
+    const here = await this.inTurn(async () => {
+      const games = await this.root.getDirectoryHandle('games', { create: true });
+      return games.getDirectoryHandle(game.id).then(dir => readJson<Game>(dir, 'game.json'), () => null).catch(() => ({}));
+    });
+    if (here && !replace) return 'exists';
+    // The key in the file is the game's key from now on, also over the one of a game it replaces.
+    this.authorities.delete(game.id);
+    return this.persist(fromDisk(game), true);
   }
 
   private async persist(game: Game, write: boolean): Promise<Game> {
@@ -620,6 +637,23 @@ export class Store {
       return '';
     }
   }
+}
+
+/**
+ * A game read from disk, in the current shape. A game made here gets its key when it is
+ * first saved, so a file without a whole one lost it (an old backup, a repair by hand):
+ * the key made next is another one, and the GM must know.
+ */
+function fromDisk(game: Game): Game {
+  const current = normalize(game);
+  const a = current.access as Partial<NonNullable<Game['access']>> | undefined;
+  const whole = !!a && typeof a.pin === 'string' && typeof a.privateKey === 'string' && Array.isArray(a.rules)
+    && !!a.secrets && typeof a.secrets === 'object';
+  if (!whole) {
+    delete current.access;
+    current.rekeyed = new Date().toISOString();
+  }
+  return current;
 }
 
 /** A player's removed-files folder keeps at most this many files (review of N11)… */

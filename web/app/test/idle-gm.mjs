@@ -1,6 +1,6 @@
 // Disposable GM workspace and real UI, with no external signalling or media devices.
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'vite';
@@ -1036,6 +1036,23 @@ try {
   await other.reload();
   await other.waitForSelector(player, { visible: true });
   assert.equal(await other.$('[data-rekeyed]'), null);
+  // A game.json from another machine is added from the new game form. One that is already here asks first.
+  // Here it brings the first key back, so the links sent before the key was lost work again.
+  const files = await mkdtemp(join(tmpdir(), 'ttrpg-ninja-game-file-'));
+  await writeFile(join(files, 'game.json'), gameFile.text);
+  await writeFile(join(files, 'notes.json'), '{"hello":"there"}');
+  await other.click('[data-act=picker]');
+  await (await other.waitForSelector('[data-act=new-game]:enabled')).click();
+  const fileInput = await other.waitForSelector('[data-act=add-game-file]');
+  await fileInput.uploadFile(join(files, 'notes.json'));
+  assert.match(await (await other.waitForSelector('[data-add-game=error]')).evaluate(el => el.innerText), /not a game\.json/);
+  await fileInput.uploadFile(join(files, 'game.json'));
+  assert.match(await (await other.waitForSelector('[data-add-game=exists]')).evaluate(el => el.innerText), /already in this folder/);
+  await other.click('[data-act=add-game-replace]');
+  await other.waitForSelector(player, { visible: true });
+  assert.equal(await other.$eval(player, el => el.dataset.link), invitation);
+  assert.equal(await other.$('[data-section=add-game-file]'), null);
+  await rm(files, { recursive: true, force: true });
   // A link cut short on the way says so. It does not show the GM's start page.
   const cut = await localPage(features, machine);
   await cut.goto(sharedLinks.find(url => /pin=[\w-]+$/.test(url)).slice(0, -5));
@@ -1045,6 +1062,7 @@ try {
   console.log('Shared links carry the GM’s key. The saved game file opens the same game and links on another machine, only from a folder named after it.');
   console.log('A GM page that takes the table over carries on with the running session. The page that gave it up leaves and says so.');
   console.log('A game file without its key gets a new one, and the GM is told to send new links.');
+  console.log('A game.json from another machine is added from the new game form, and replaces a game already here only after a yes.');
 
   // A game saved by a newer app is shown, not played or changed. Other games stay usable.
   await page.evaluate(async () => {

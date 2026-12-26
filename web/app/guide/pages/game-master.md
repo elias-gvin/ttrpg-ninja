@@ -36,7 +36,7 @@ To move a workspace, choose **Leave table** to disconnect the GM, then choose **
 **Game settings → Game → Move to another machine…** shows both ways and the exact folder name. The app copies no files between machines by itself. The other machine needs a Chromium-based browser with a workspace folder.
 
 - **The whole game.** Copy the folder `games/<game id>/` from your workspace into `games/` of the workspace on the other machine, then reload the page there. This brings people, links, files, the board and logs.
-- **Only the GM's access.** Choose **Save game.json**. On the other machine put the file into the workspace as `games/<game id>/game.json` and reload the page. The folder must have exactly the game's ID as its name. **Game settings** tells you if it does not. This brings people and links. Files, the board and logs stay behind.
+- **Only the GM's access.** Choose **Save game.json**. On the other machine open the game list, choose **+ New game**, then **Add its game.json…** and pick the file. This brings people and links. Files, the board and logs stay behind. If that game is already there, the app asks before it replaces its people, links and settings. Its files, board and logs stay.
 
 The links you have sent keep working on both machines, because the keys behind them are in `game.json`. Do not create the game again on the other machine. A new game has new keys, and every link you sent stops working.
 
@@ -44,7 +44,7 @@ The table runs on one machine at a time. If it is still open on the first machin
 
 The switch needs an answer from the first machine. If it is off or has no connection, the table opens on the second machine without the running session, and that session ends for the players. Start a new one. If the first machine is on but its page does not answer, the same message comes back: leave the table there first.
 
-If you add, remove or re-invite people on one machine, take `game.json` back to the other. Whoever has that file can run the game as the GM, so keep it private.
+If you add, remove or re-invite people on one machine, take `game.json` back to the other the same way. Whoever has that file can run the game as the GM, so keep it private.
 
 If **Game settings** says **This game has a new key**, the file `game.json` had lost its key and the app made a new one. Links you sent before may not accept your page as the GM. Copy every link again and send it out, also to OBS, then choose **I have sent new links**.
 

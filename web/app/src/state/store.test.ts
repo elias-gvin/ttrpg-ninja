@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { Game } from './game';
 import { parseJsonFile, Store } from './store';
 
 describe('parseJsonFile', () => {
@@ -128,6 +129,62 @@ describe('folders and games saved by a newer app', () => {
     const kept = folder({ ...found, formatVersion: 1, rekeyed: undefined });
     const [same] = await (Reflect.construct(Store, [kept.dir, { formatVersion: 1 }, false]) as Store).listGames();
     expect([same.rekeyed, same.access?.pin, kept.disk.writes]).toEqual([undefined, found.access!.pin, 0]);
+  });
+
+  /** A folder that keeps what is written, for what a later read must find. */
+  function memoryFolder() {
+    type Dir = { kind: string; dirs: Map<string, Dir>; files: Map<string, string> } & Record<string, unknown>;
+    const missing = () => new DOMException('missing', 'NotFoundError');
+    const make = (): Dir => {
+      const dirs = new Map<string, Dir>(), files = new Map<string, string>();
+      return {
+        kind: 'directory', dirs, files,
+        getDirectoryHandle: async (name: string, o?: { create?: boolean }) => {
+          if (!dirs.has(name)) { if (!o?.create) throw missing(); dirs.set(name, make()); }
+          return dirs.get(name);
+        },
+        getFileHandle: async (name: string, o?: { create?: boolean }) => {
+          if (!files.has(name)) { if (!o?.create) throw missing(); files.set(name, ''); }
+          return {
+            kind: 'file', getFile: async () => new File([files.get(name)!], name),
+            createWritable: async () => ({ write: async (text: string) => { files.set(name, text); }, close: async () => {} }),
+          };
+        },
+        async *[Symbol.asyncIterator]() { yield* dirs; },
+      };
+    };
+    const root = make();
+    const store: Store = Reflect.construct(Store, [root, { formatVersion: 1 }, false]);
+    const saved = (id: string) => JSON.parse(root.dirs.get('games')!.dirs.get(id)!.files.get('game.json')!) as Game;
+    return { root, store, saved };
+  }
+
+  it('adds a game from a game.json of another machine, and asks before it replaces one already here', async () => {
+    const desk = memoryFolder();
+    const made = await desk.store.saveGame({ ...game(1), id: 'samosbor-ab12', guestLinks: [] } as Game);
+    const file = JSON.stringify({ ...desk.saved(made.id), players: [{ id: 'p_1', key: 'k', name: 'Ann' }] });
+    // A new game lands in the folder named after its ID, with the key from the file.
+    const { store, saved } = memoryFolder();
+    const added = await store.addGame(file) as Game;
+    expect([added.id, added.access?.pin, added.rekeyed, added.players.length]).toEqual([made.id, made.access!.pin, undefined, 1]);
+    expect([saved(made.id).access?.privateKey, saved(made.id).players.length]).toEqual([made.access!.privateKey, 1]);
+    expect((await store.listGames()).map(g => [g.id, g.access?.pin, g.rekeyed])).toEqual([[made.id, made.access!.pin, undefined]]);
+    // The same game again: nothing is written until the GM says so.
+    const other = JSON.stringify({ ...desk.saved(made.id), name: 'Renamed' });
+    expect([await store.addGame(other), saved(made.id).name]).toEqual(['exists', 'Game']);
+    expect([((await store.addGame(other, true)) as Game).name, saved(made.id).name]).toEqual(['Renamed', 'Renamed']);
+    // A file without its key gets a new one and says so, also in the file. Other text is refused.
+    const bare = await store.addGame(JSON.stringify({ ...desk.saved(made.id), id: 'other-game', access: undefined })) as Game;
+    expect([bare.access?.pin === made.access!.pin, !!bare.rekeyed, saved('other-game').rekeyed]).toEqual([false, true, bare.rekeyed]);
+    await store.saveGame({ ...bare, rekeyed: undefined });
+    expect('rekeyed' in saved('other-game')).toBe(false);
+    // A key damaged by a repair by hand counts as lost. It must not stop the whole list from opening.
+    const damaged = await store.addGame(JSON.stringify({ ...desk.saved(made.id), id: 'damaged-key', access: {} })) as Game;
+    expect([damaged.access?.pin.length, !!damaged.rekeyed]).toEqual([87, true]);
+    for (const text of ['', 'not json', '{}', JSON.stringify({ ...made, id: '../x' }), JSON.stringify({ ...made, players: 'none' })]) {
+      await expect(store.addGame(text)).rejects.toThrow('not a game.json');
+    }
+    await expect(store.addGame(JSON.stringify({ ...made, formatVersion: 2 }))).rejects.toThrow('newer version');
   });
 
   it('applies the same rule to one newer game in a current folder', async () => {

@@ -136,6 +136,23 @@ export function commonLinks(existing: readonly GuestLink[]): GuestLink[] {
 }
 /** The guest link ID of recording pages. */
 export const REC = 'rec';
+/**
+ * A game read from a game.json that came from another machine (G27). Throws when the text
+ * is not a game of this app. The ID becomes a folder name, so it is checked as one.
+ */
+export function gameFromFile(text: string): Game {
+  const text_ = (v: unknown) => typeof v === 'string' && v.length > 0 && v.length <= 200;
+  let g: Game | null = null;
+  try { g = JSON.parse(text) as Game; } catch { /* not JSON */ }
+  const good = !!g && typeof g === 'object' && Number.isSafeInteger(g.formatVersion)
+    && typeof g.id === 'string' && /^[\p{L}\p{N}][\p{L}\p{N}-]{0,59}$/u.test(g.id)
+    && [g.name, g.room, g.password, g.gmId, g.createdAt].every(text_)
+    && Array.isArray(g.players) && g.players.every(p => p && [p.id, p.key].every(text_) && typeof p.name === 'string')
+    && (g.guestLinks === undefined || Array.isArray(g.guestLinks));
+  if (!good) throw new Error('This file is not a game.json of this app.');
+  return g!;
+}
+
 /** Whether sessions of this game write their log (absent = yes). */
 export const savesLog = (game: Pick<Game, 'saveLog'>): boolean => game.saveLog !== false;
 /** Brings a game read from disk to the current shape. */

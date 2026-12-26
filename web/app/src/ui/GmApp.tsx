@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { chatFromLog, logName, type ChatItem } from '../state/chat';
-import { gmLink, linksChanged, resetLinks, type Game } from '../state/game';
+import { gameFromFile, gmLink, linksChanged, resetLinks, type Game } from '../state/game';
 import { keep, recall } from '../state/prefs';
 import type { GmSide, Session } from '../state/session';
 import { folderAccessSupported, Store, type OpenResult } from '../state/store';
@@ -439,6 +439,15 @@ export function GmApp() {
             await opened.store.removeGame(game.id);
             setGames((list) => list.filter((g) => g.id !== game.id));
             setCurrentId(null);
+          }}
+          onAddGame={async (text, replace) => {
+            const { id } = gameFromFile(text);
+            if (replace && live?.gameId === id) throw new Error('The table of this game is open here. Leave the table first.');
+            const added = await opened.store.addGame(text, replace);
+            if (added === 'exists') return added;
+            setGames(list => list.some(g => g.id === id) ? list.map(g => g.id === id ? added : g) : [...list, added]);
+            setCurrentId(id);
+            return added;
           }}
           onChangeFolder={async () => {
             try {

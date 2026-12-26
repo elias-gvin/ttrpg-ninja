@@ -10,7 +10,7 @@ import { PRIORITIES, priority, type Priority } from '../rtc/bandwidth';
 import { MediaSettings } from './MediaSettings';
 import { SyncOptions } from './FileSharing';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { guestLink, newGame, newGuestKey, newPlayer, playerLink, REC, recordingLink, savesLog, type Game, type Player } from '../state/game';
+import { gameFromFile, guestLink, newGame, newGuestKey, newPlayer, playerLink, REC, recordingLink, savesLog, type Game, type Player } from '../state/game';
 import { allowed, cleanName, freeName, GM_FILES, kindOf, limitFor, MAX_FILES } from '../state/files';
 import { sizeText } from '../state/chat';
 import { loadPrefs, savePrefs } from '../state/prefs';
@@ -46,6 +46,8 @@ interface Props {
   onSelect: (id: string) => void;
   onSave: SaveGame;
   onRemove: (game: Game) => Promise<void>;
+  /** Add a game.json from another machine (G27). 'exists': a game with its ID is here, ask before `replace`. Throws with the reason. */
+  onAddGame: (text: string, replace: boolean) => Promise<Game | 'exists'>;
   onChangeFolder: () => Promise<void>;
   onOpenTable: (start: boolean) => void;
   onLeaveTable: () => void;
@@ -194,6 +196,7 @@ export function GameSettings(p: Props) {
           {creating && <div className="title-row"><h1>{games.length ? 'New game' : 'Welcome to TTRPG.Ninja'}</h1></div>}
 
           {creating && <NewGame first={games.length === 0} onCreate={create} onCancel={games.length ? () => setCreating(false) : undefined} />}
+          {creating && !store.readOnly && <AddGameFile onAdd={p.onAddGame} onAdded={() => setCreating(false)} />}
           {removing && game && (
             <RemoveGame
               game={game}
@@ -360,6 +363,44 @@ function NewGame(p: { first: boolean; onCreate: (name: string) => Promise<void>;
       <button className="primary small-btn" disabled={!name.trim()}>Create</button>
       {p.onCancel && <button type="button" className="quiet" onClick={p.onCancel}>Cancel</button>}
     </form>
+  );
+}
+
+/** A game.json saved on another machine becomes a game here, in the folder named after its ID (G27). */
+function AddGameFile(p: { onAdd: Props['onAddGame']; onAdded: () => void }) {
+  // The text of a file whose game is already here: replacing waits for a yes.
+  const [asking, setAsking] = useState<string>();
+  const [error, setError] = useState('');
+  const picker = useRef<HTMLInputElement>(null);
+  const add = async (text: string, replace: boolean) => {
+    setError('');
+    setAsking(undefined);
+    try {
+      if (await p.onAdd(text, replace) === 'exists') setAsking(text);
+      else p.onAdded();
+    } catch (e) {
+      setError((e as Error)?.message || String(e));
+    }
+  };
+  return (
+    <div className="gs-add-file" data-section="add-game-file">
+      <span className="small dim">Moving a game from another machine?</span>
+      <button type="button" className="quiet" onClick={() => picker.current?.click()}>Add its game.json…</button>
+      <input ref={picker} type="file" accept=".json,application/json" hidden data-act="add-game-file"
+        onChange={e => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          if (file) void file.text().then(text => add(text, false), () => setError('Could not read the file.'));
+        }} />
+      {asking && (
+        <div className="banner" role="alert" data-add-game="exists">
+          The game “{gameFromFile(asking).name}” is already in this folder. Replace its people, links and settings with those from the file? Its files, board and logs stay.
+          {' '}<button data-act="add-game-replace" onClick={() => void add(asking, true)}>Replace</button>
+          {' '}<button className="quiet" onClick={() => setAsking(undefined)}>Cancel</button>
+        </div>
+      )}
+      {error && <p role="alert" className="warn-text" data-add-game="error">{error}</p>}
+    </div>
   );
 }
 
@@ -1355,7 +1396,7 @@ function MoveGame({ game, store }: { game: Game; store: Store }) {
       </div>
       <div>
         <b>Only the GM’s access</b> <span className="dim">· people and links, without files, board and log</span>
-        <p>Save the game file. On the other machine put it into the workspace as <span className="mono">{folder}game.json</span>, with exactly these folder names, then reload the page.</p>
+        <p>Save the game file. On the other machine open the game list, choose <b>+ New game</b>, then <b>Add its game.json…</b> and pick the file.</p>
         <div className="gs-actions"><button data-act="save-game-file" onClick={() => void save()}>Save game.json</button></div>
         <p className="small dim">Whoever has this file can run this game as the GM, so keep it private. If you change people or links there, bring the file back the same way.</p>
         {failed && <p role="alert" className="warn-text">{failed}</p>}
