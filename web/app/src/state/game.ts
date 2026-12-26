@@ -1,7 +1,6 @@
 // A game as it is saved in the GM's storage folder, and the rules for who may join it.
 // Pure data and functions; no browser APIs, so everything here is unit-tested.
 
-import { cleanBackupSettings } from './backup';
 import type { GameAccess } from './access';
 import { buildLink, randomId, type JoinLink, type RecChoices } from '../protocol/link';
 import type { AudioQuality, Quality, RecordingQuality } from '../rtc/quality';
@@ -13,6 +12,19 @@ import { isHex } from '../ui/colors';
  * detected and old games upgraded instead of corrupted (PRD §5.10).
  */
 export const FORMAT_VERSION = 1;
+
+/** What the GM may choose per game. By default each seat gets 100 MB. */
+export interface BackupSettings { off?: true; megabytes?: number }
+export const BACKUP_MEGABYTES = [50, 100, 250, 500, 1000];
+/** A game file edited by hand keeps only choices the app offers. */
+export function cleanBackupSettings(s: unknown): BackupSettings | undefined {
+  if (!s || typeof s !== 'object') return undefined;
+  const { off, megabytes } = s as BackupSettings;
+  const out: BackupSettings = {};
+  if (off === true) out.off = true;
+  if (BACKUP_MEGABYTES.includes(megabytes ?? 0)) out.megabytes = megabytes;
+  return Object.keys(out).length ? out : undefined;
+}
 
 export interface Player {
   /** Fixed ID; also the player's stream ID, so OBS and the GM address them the same way every session. */
@@ -70,7 +82,7 @@ export interface Game {
   bigAvatars?: boolean;
   priority?: import('../rtc/bandwidth').Priority;
   /** Backups of the players' files in this game's folder (F17). By default each seat gets 100 MB. */
-  backup?: import('./backup').BackupSettings;
+  backup?: BackupSettings;
   /** Per-viewer video and call audio limits. Older games use Auto for both. */
   quality?: Exclude<Quality, 'auto'>;
   audioQuality?: Exclude<AudioQuality, 'auto'>;

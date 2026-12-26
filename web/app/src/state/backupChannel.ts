@@ -1,11 +1,10 @@
-import type { BackupBody, BackupControl, Entry, Version } from './backup';
+import { PAGE, type BackupBody, type BackupControl, type Entry, type Version } from '../protocol/backup';
 import { Transfers } from './transfer';
 
 type Request = Extract<BackupControl, { op: 'probe' | 'put' | 'drop' | 'request' }>;
 type Reply = Extract<BackupBody, { op: 'index' | 'saved' | 'restore' | 'no' }>;
 type Pending = { request: Request & { call: string }; pages: Entry[]; until: number; resolve: (value: Reply) => void; reject: (e: Error) => void };
 const matches = (a: Version, b: Version) => a.name === b.name && a.hash === b.hash;
-export const PAGE = 25;
 
 /** One request at a time per seat, as on the GM. Block transfers can span many ticks. */
 export class BackupChannel {

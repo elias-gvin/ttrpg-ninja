@@ -4,6 +4,8 @@ Start with the [glossary and access matrix](glossary.md) for the distinction bet
 
 ## Current work
 
+The [architecture review of e47728a](review-e47728a.md) covers guest admission, note saving, recovery and the remaining risks in game settings and session timing.
+
 The [support backlog](wishes.md#documentation-and-support) includes the approved public guide (E07) and its agent-readable formats (E09). Agent diagnostics and reporting (E08) remain open. The documentation MCP server (E10) and Ask AI (E11) are deferred.
 
 [Stabilization on develop](stabilization.ru.md) follows the [review of 25f4201](review-25f4201.ru.md). It covers board recovery, delivery to slow viewers, file restoration, protocol compatibility and the separation of call and chat logic. Check the [release guide](hosting.md) before assuming a change is on either public site.

@@ -1,5 +1,5 @@
 import { MAX_LISTED, nameKey, type FileEntry } from './files';
-import type { Entry, Version } from './backup';
+import type { Entry, Version } from '../protocol/backup';
 
 export interface Conflict { name: string; mine: Version; theirs: Version }
 export interface Collection {

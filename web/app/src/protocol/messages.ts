@@ -10,7 +10,7 @@ import { isRecShow, type RecShow } from './link';
 import { channelId } from '../rtc/relay';
 import { isFeed, isFeedToken, type FeedKind } from '../rtc/feeds';
 import { INK_CHUNK, INK_PARTS, validEdit, type Edit } from '../state/marks';
-import { validBackup, type BackupBody } from '../state/backup';
+import { validBackup, type BackupBody } from './backup';
 import { validCapture, type CaptureBody } from '../state/capture';
 import { validRule, type SeatRule } from '../state/access';
 import { MAX_ROLL, MAX_TEXT, PART_CHARS, partsFor, validFile, validImage, validItem, type ChatFile, type ChatImage, type ChatItem } from '../state/chat';

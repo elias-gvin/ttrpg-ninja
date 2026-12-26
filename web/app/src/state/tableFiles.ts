@@ -1,6 +1,9 @@
 import { features } from '../config';
 import { make, type BackupMsg, type CopyMsg } from '../protocol/messages';
-import { Backup, BackupHost, type BackupBody, type BackupSettings } from './backup';
+import type { BackupBody } from '../protocol/backup';
+import { Backup } from './backup';
+import { BackupHost } from './backupHost';
+import type { BackupSettings } from './game';
 import type { BackupFolder } from './backupFolder';
 import { Copies } from './copies';
 import { CopyQueue } from './copyQueue';

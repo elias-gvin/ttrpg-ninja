@@ -9,9 +9,9 @@ import { fileMessage, allowed, cleanName, freeName, GM_FILES, FilesHost, kindOf,
 import { features } from '../config';
 import { PRIORITIES, priority, type Priority } from '../rtc/bandwidth';
 import { MediaSettings } from './MediaSettings';
-import { BACKUP_MEGABYTES, backupLimit, backupOverview, cleanBackupSettings, type BackupSettings, type SeatBackup } from '../state/backup';
+import { backupLimit, backupOverview, type SeatBackup } from '../state/backupHost';
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { gameFromFile, guestLink, newGame, newGuestKey, newPlayer, playerLink, REC, recordingLink, savesLog, type Game, type Player } from '../state/game';
+import { BACKUP_MEGABYTES, cleanBackupSettings, type BackupSettings, gameFromFile, guestLink, newGame, newGuestKey, newPlayer, playerLink, REC, recordingLink, savesLog, type Game, type Player } from '../state/game';
 import { FileWorkspace } from '../state/fileWorkspace';
 import { sizeText } from '../state/chat';
 import { loadPrefs, savePrefs } from '../state/prefs';

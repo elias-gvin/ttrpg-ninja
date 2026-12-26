@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  Backup, BackupHost, KEEP_DELETED_MS, backupLimit, backupChoice, backupOverview, cleanBackupSettings, validBackup,
-  type BackupBody, type BackupSettings,
-} from './backup';
+import { validBackup, type BackupBody } from '../protocol/backup';
+import { Backup, backupChoice } from './backup';
+import { BackupHost, KEEP_DELETED_MS, backupLimit, backupOverview } from './backupHost';
+import { cleanBackupSettings, type BackupSettings } from './game';
 import { memoryBackups } from './backupFolder';
 import { FileWorkspace } from './fileWorkspace';
 import { FilesHost, MAX_FILES, memoryDisk } from './files';
