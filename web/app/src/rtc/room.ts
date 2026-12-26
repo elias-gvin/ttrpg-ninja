@@ -42,8 +42,11 @@ export interface Peer {
   cam: boolean;
   /** ☕ Away (N5), as the person's own page says. */
   away: boolean;
-  /** 'recovering' while nothing has been heard from the peer for a few seconds. */
-  link: 'ok' | 'recovering';
+  /**
+   * 'recovering' while nothing has been heard from the peer for a few seconds: it may be back
+   * in a moment. 'lost' after a long silence that the network library never reported as an end.
+   */
+  link: 'ok' | 'recovering' | 'lost';
   lastHeard: number;
 }
 
@@ -98,6 +101,8 @@ export interface RoomOptions {
 const PING_EVERY_MS = 2000;
 /** No ping for this long: show "reconnecting…" on the tile. */
 const QUIET_AFTER_MS = 6000;
+/** The network library gives up on a dead connection after about half a minute; this is for one it never reports. */
+export const LOST_AFTER_MS = 45_000;
 
 export class Room {
   readonly peers = new Map<string, Peer>();
@@ -800,7 +805,8 @@ export class Room {
     const now = Date.now();
     let changed = false;
     for (const peer of this.peers.values()) {
-      const link = now - peer.lastHeard > QUIET_AFTER_MS ? 'recovering' : 'ok';
+      const quiet = now - peer.lastHeard;
+      const link = quiet > LOST_AFTER_MS ? 'lost' : quiet > QUIET_AFTER_MS ? 'recovering' : 'ok';
       if (link !== peer.link) {
         peer.link = link;
         changed = true;
@@ -1060,7 +1066,7 @@ export class Room {
     });
     on<{ streamID?: string; type?: string }>('connectionRecovering', (d) => {
       const p = d.type === 'viewer' && d.streamID ? this.peers.get(d.streamID) : undefined;
-      if (p && p.link !== 'recovering') {
+      if (p && p.link === 'ok') {
         p.link = 'recovering';
         this.onChange();
       }

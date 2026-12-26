@@ -301,6 +301,30 @@ try {
   console.log('A player’s files are backed up to the GM’s game folder as ordinary files, with an earlier version and deleted files kept. Keep the other replaces the file here.');
   await page.click('[data-act=file-back]');
   const press = async act => (await page.waitForSelector(`[data-act="${act}"]:enabled`, { visible: true })).click();
+  // A dropped file that could not be added keeps its reason while the files are closed, and blocks a change of storage.
+  await page.evaluate(() => {
+    const write = ann.fileWrite;
+    ann.fileWrite = async (name, ...rest) => {
+      if (name === 'handout.pdf') throw new Error('The disk said no.');
+      return write.call(ann, name, ...rest);
+    };
+    window.restoreWrite = () => { ann.fileWrite = write; };
+    const data = new DataTransfer();
+    data.items.add(new File(['%PDF-1.4'], 'handout.pdf', { type: 'application/pdf' }));
+    document.querySelector('[data-files]').dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true }));
+  });
+  const failedRow = '[data-file-adding="handout.pdf"][data-state=failed]';
+  await page.waitForSelector(failedRow);
+  // Another view takes the place of the files, as the chat does at the table.
+  await page.evaluate(() => window.showChat(false));
+  await page.waitForSelector('[data-files]', { hidden: true });
+  await page.evaluate(() => window.showFiles(ann));
+  assert.match(await (await page.waitForSelector(failedRow)).evaluate(el => el.textContent), /Not added: The disk said no\./);
+  assert.ok(await page.$eval('[data-act=files-change]', el => el.disabled));
+  await press('file-add-remove');
+  await page.waitForSelector('[data-file-adding]', { hidden: true });
+  await page.evaluate(() => window.restoreWrite());
+  console.log('A file that could not be added stays in the list with its reason after the files were closed and opened again.');
   const sheet = () => page.evaluate(async () => (await ann.fileRead('Sheet.md')).blob.text());
   await press('files-change');
   await press('files-folder');

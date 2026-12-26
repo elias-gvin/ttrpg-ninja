@@ -16,7 +16,7 @@ import type {
 } from '../protocol/messages';
 import { INK_CHUNK, InkHistory, InkReceiver, emptyLayer, type Edit } from './marks';
 import { priority } from '../rtc/bandwidth';
-import { TableClock, CHECK_MS, EMPTY_MS, GM_AWAY_MS } from './tableClock';
+import { TableClock, CHECK_MOST_MS, CHECK_MS, EMPTY_MS, GM_AWAY_MS } from './tableClock';
 import { SeatPeers } from './seatPeers';
 import { GmCheck } from './gmCheck';
 import { historyPackets, peerUpdates, retraction, recipients } from './chatRouting';
@@ -33,7 +33,7 @@ import { Room, type Peer } from '../rtc/room';
 import type { FeedKind } from '../rtc/feeds';
 import {
   MAX_TEXT, MAX_FILE_BYTES, MAX_IMAGE_BYTES,
-  safeFileName, safeType, upsert, viewFor, type ChatFile, type ChatImage, type ChatItem, type Draft,
+  safeFileName, safeType, upsert, validItem, viewFor, type ChatFile, type ChatImage, type ChatItem, type Draft,
   type LogEvent,
 } from './chat';
 import { roll as rollDice } from './dice';
@@ -401,11 +401,23 @@ export class Session {
   /**
    * True when the GM's page is connected (always, on the GM's own page). For a link with
    * the GM's key that means connected and proved to be the GM's, see gmUuid.
+   *
+   * A GM page that went quiet is still here: "reconnecting" is a badge on its tile. The
+   * screen, the music and the roster stay until the connection is gone: at once when the page
+   * closes, when the room gives up on it (about half a minute), or after the long silence the
+   * room calls 'lost'. Meanwhile nothing is sent through it, see gmQuiet.
    */
   get gmPresent(): boolean {
     if (this.isGm) return true;
-    const id = this.opts.gmId;
-    return !!id && this.connected(id) && (!this.gmCheck || !!this.gmUuid);
+    const peer = this.opts.gmId ? this.room.peers.get(this.opts.gmId) : undefined;
+    return !!peer && peer.link !== 'lost' && (!this.gmCheck || !!this.gmUuid);
+  }
+  /**
+   * The GM's page is here but has not been heard for some seconds. Chat and dice go through
+   * it, so they wait: a message sent now would be lost if the page never comes back.
+   */
+  get gmQuiet(): boolean {
+    return !this.isGm && !!this.opts.gmId && this.gmPresent && !this.connected(this.opts.gmId);
   }
   /** The page under the GM's stream ID gave another key than this link pins, or no answer. */
   get gmRefused(): boolean { return !!this.gmCheck?.refused; }
@@ -436,9 +448,10 @@ export class Session {
     if (this.gmPresent && (this.phase === 'waiting' || (this.phase === 'in' && (!this.admittedByGm || again)))) this.sayHello();
   }
 
+  /** Heard from in the last seconds: for what must not be sent or counted on a silent connection. */
   private connected(id: string): boolean {
     const peer = this.room.peers.get(id);
-    return !!peer && peer.link !== 'recovering';
+    return !!peer && (peer.link ?? 'ok') === 'ok';
   }
 
   subscribe(fn: () => void): () => void {
@@ -481,7 +494,7 @@ export class Session {
   comment(text: string, includeGm: boolean): boolean {
     if (!this.canComment || !text.trim() || text.length > MAX_TEXT || this.startedAt === null) return false;
     if (this.isGm) return this.relayComment(this.opts.id, this.gmName, text, true);
-    return !!this.rosterUuid && this.room.trySend(make<SpectatorMsg>(this.opts.id, {
+    return !this.gmQuiet && !!this.rosterUuid && this.room.trySend(make<SpectatorMsg>(this.opts.id, {
       t: 'spectators', period: this.startedAt, text, includeGm, logged: this.logsSpectators,
     }), this.rosterUuid);
   }
@@ -728,7 +741,7 @@ export class Session {
   get author() { return this.opts.id; }
   get canAnnotate() {
     return features.boardAnnotations && this.boardLive && this.startedAt !== null && this.phase === 'in'
-      && (this.isGm || (this.isPermanentPlayer && this.gmPresent && !!this.layer.scene));
+      && (this.isGm || (this.isPermanentPlayer && this.gmPresent && !this.gmQuiet && !!this.layer.scene));
   }
   allowMarks(on: boolean) {
     if (!this.isGm || !this.canAnnotate) return;
@@ -1132,7 +1145,8 @@ export class Session {
 
   get canSay(): boolean {
     if (this.phase !== 'in' || this.opts.watch || this.checking) return false;
-    return this.canAskGm || (this.isPermanentPlayer && !this.gmPresent);
+    if (this.canAskGm) return !this.gmQuiet;
+    return this.isPermanentPlayer && !this.gmPresent;
   }
 
   /** The connection of the GM page the last roster came from. */
@@ -1335,14 +1349,14 @@ export class Session {
   }
 
   canDelete(item: ChatItem): boolean {
-    return (this.canAskGm || (this.canSay && !item.spectators)) && item.from === this.opts.id && !item.deleted && !item.error && !item.roll &&
+    return !this.gmQuiet && (this.canAskGm || (this.canSay && !item.spectators)) && item.from === this.opts.id && !item.deleted && !item.error && !item.roll &&
       (item.spectators ? this.commentary : this.chat).includes(item);
   }
 
   deleteMessage(item: ChatItem): boolean {
     if (!this.canDelete(item)) return false;
     if (this.isGm || !this.canAskGm || item.peerOnly) return this.erase(item.id, this.opts.id);
-    return !!this.rosterUuid && this.room.trySend(make<DeleteMsg>(this.opts.id, {
+    return !this.gmQuiet && !!this.rosterUuid && this.room.trySend(make<DeleteMsg>(this.opts.id, {
       t:'deleteChat', period:this.clock.period, id:item.id,
     }), this.rosterUuid);
   }
@@ -1445,6 +1459,16 @@ export class Session {
       // Only when both agree: the GM's setting was on when it arrived, and the sender's
       // chat showed the notice when it was sent. Any race then keeps it private.
       if (msg.from !== me && to !== me && gmOn && msg.gmReads) item.gmSees = true;
+    }
+    // A line the other pages would refuse is never kept or sent: in the history it would take
+    // the lines sent along with it, for everyone who joins later.
+    const onTheWire: unknown = item;
+    if (!validItem(onTheWire)) {
+      const note: ChatItem = { id, at: item.at, from: msg.from, name: item.name, to: msg.from, error: true, text: 'That message could not be shown at the table. It was not sent.' };
+      if (msg.from === me) this.chat = upsert(this.chat, [note]);
+      else this.sendItems([note], msg.from);
+      this.emit();
+      return;
     }
     this.chat = upsert(this.chat, [item]);
     if (picture) this.attachments.commit(item, picture);
@@ -1573,7 +1597,11 @@ export class Session {
       return;
     }
     if (this.checking) {
-      if (!result.playerId || msg.resume !== this.opts.startedAt) return;
+      if (!result.playerId || msg.resume !== this.opts.startedAt) {
+        // A seat that is not in that session has answered: the check does not wait for it.
+        if (result.playerId) this.notWitnesses.add(result.playerId);
+        return;
+      }
       this.checkResume(true);
     }
     if (!result.playerId && this.startedAt === null) {
@@ -1720,6 +1748,9 @@ export class Session {
     this.sendRoster();
     this.emit();
   }
+
+  /** GM, while checking: the seats that said hello without having been in the session to resume. */
+  private readonly notWitnesses = new Set<string>();
 
   /** Only a currently valid permanent invitation can witness continued play. */
   private checkResume(witness: boolean): void {
@@ -2021,8 +2052,12 @@ export class Session {
       if (this.seatsOffline) void this.prepareSeat();
     }
     if (this.checking && now - this.checkSince >= CHECK_MS) {
-      if (this.isGm) this.checkResume(false);
-      else if (this.seatsOffline?.ready && !this.gmPresent) {
+      // Ending here ends the session for everyone, so a seat that is at the table gets time to
+      // prove itself and say that play went on. An empty table is settled at once.
+      const unheard = this.opts.gm?.game().players.some(pl => this.room.peers.has(pl.id) && !this.notWitnesses.has(pl.id));
+      if (this.isGm) {
+        if (!unheard || now - this.checkSince >= CHECK_MOST_MS) this.checkResume(false);
+      } else if (this.seatsOffline?.ready && !this.gmPresent) {
         this.checking = false;
         this.emit();
       }
@@ -2039,8 +2074,9 @@ export class Session {
       if (this.ticks % 2 === 0) this.sendRoster();
       return;
     }
-    // Periodic temporary-link checks also recover from a missed End packet.
-    this.greetGm(!this.isPermanentPlayer && this.ticks % 5 === 0);
+    // Every page says hello again now and then. A temporary link is checked again and learns of
+    // an End it missed; a seat the GM's page lost sight of for a moment gets back on the roster.
+    this.greetGm(this.ticks % 5 === 0);
     if (this.phase === 'in') {
       const regular = this.isPermanentPlayer || [...this.roster.values()].some(e =>
         e.role === 'player' && !e.guest && this.connected(e.id));

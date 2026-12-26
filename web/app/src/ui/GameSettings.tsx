@@ -10,7 +10,7 @@ import { PRIORITIES, priority, type Priority } from '../rtc/bandwidth';
 import { MediaSettings } from './MediaSettings';
 import { NoBackup } from './FileSharing';
 import { BACKUP_FILES, BACKUP_MEGABYTES, backupLimit, backupOverview, cleanBackupSettings, type BackupSettings, type SeatBackup } from '../state/backup';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { gameFromFile, guestLink, newGame, newGuestKey, newPlayer, playerLink, REC, recordingLink, savesLog, type Game, type Player } from '../state/game';
 import { allowed, cleanName, freeName, GM_FILES, kindOf, limitFor, MAX_FILES } from '../state/files';
 import { sizeText } from '../state/chat';
@@ -116,6 +116,7 @@ export function GameSettings(p: Props) {
       p.jumpToFiles.current = false;
       go('files');
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a jump is asked for once; `go` is new on every render and reads only the page
   }, [p.jumpToFiles]);
 
   const sheet = !!game && !creating;
@@ -294,7 +295,7 @@ function useHere(on: boolean): [string, (key: string) => void] {
     window.addEventListener('scroll', spy, { passive: true });
     window.addEventListener('resize', spy);
     return () => { window.removeEventListener('scroll', spy); window.removeEventListener('resize', spy); };
-  }, [on]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [on]);
   useEffect(() => () => { if (quiet.current) clearTimeout(quiet.current); }, []);
   const pin = (key: string) => {
     pinned.current = { key, settled: false };
@@ -647,9 +648,34 @@ function Backups(p: { game: Game; store: Store; readOnly: boolean; onSave: SaveG
   </div>;
 }
 
+/**
+ * "Are you sure?" for an action that cuts people off: what happens, Cancel, then the action.
+ * One click on the action is enough: it is off while the action runs.
+ */
+function Ask(p: { act: string; section?: string; children: ReactNode; yes: string; onYes: () => unknown; onNo: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const yes = async () => {
+    setBusy(true);
+    try {
+      await p.onYes();
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="gs-ask" data-section={p.section ?? p.act} onKeyDown={(e) => { if (e.key === 'Escape') p.onNo(); }}>
+      <span className="grow small">{p.children}</span>
+      <button autoFocus disabled={busy} onClick={p.onNo}>Cancel</button>
+      <button className="danger-btn solid" data-act={`${p.act}-yes`} disabled={busy} onClick={() => void yes()}>{p.yes}</button>
+    </div>
+  );
+}
+
 function Players(p: { game: Game; store: Store; readOnly: boolean; session: Session | null; onSave: SaveGame }) {
   const { game } = p;
   const [menu, setMenu] = useState<string | null>(null);
+  /** The seat whose link or place is about to go, until the GM says yes or no. */
+  const [asking, setAsking] = useState<{ id: string; what: 'new-link' | 'remove-player' } | null>(null);
   const [adding, setAdding] = useState('');
   const set = (players: Player[]) => p.onSave({ ...game, players });
   useEffect(() => {
@@ -701,11 +727,11 @@ function Players(p: { game: Game; store: Store; readOnly: boolean; session: Sess
                       <div className="popover down right">
                         <LinkOptions text={playerLink(base(), game, pl)} inMenu />
                         <hr />
-                        <button className="item" data-act="new-link" onClick={() => { void set(game.players.map((x) => (x.id === pl.id ? { ...x, key: randomId(12) } : x))); setMenu(null); }}>
-                          ↻ Replace personal link
+                        <button className="item" data-act="new-link" onClick={() => { setAsking({ id: pl.id, what: 'new-link' }); setMenu(null); }}>
+                          ↻ Replace personal link…
                         </button>
-                        <button className="item danger" data-act="remove-player" onClick={() => { void set(game.players.filter((x) => x.id !== pl.id)); setMenu(null); }}>
-                          Remove the seat for {pl.name}
+                        <button className="item danger" data-act="remove-player" onClick={() => { setAsking({ id: pl.id, what: 'remove-player' }); setMenu(null); }}>
+                          Remove the seat for {pl.name}…
                         </button>
                         <div className="small dim">Offline players learn about either change when they reconnect.</div>
                       </div>
@@ -713,6 +739,18 @@ function Players(p: { game: Game; store: Store; readOnly: boolean; session: Sess
                   </div>
                 )}
               </div>
+              {asking?.id === pl.id && asking.what === 'new-link' && (
+                <Ask act="new-link" yes="Replace link" onNo={() => setAsking(null)}
+                  onYes={async () => { await set(game.players.map((x) => (x.id === pl.id ? { ...x, key: randomId(12) } : x))); setAsking(null); }}>
+                  The link {pl.name} has now stops working at once. You then send {pl.name} the new one.
+                </Ask>
+              )}
+              {asking?.id === pl.id && asking.what === 'remove-player' && (
+                <Ask act="remove-player" yes="Remove the seat" onNo={() => setAsking(null)}
+                  onYes={async () => { await set(game.players.filter((x) => x.id !== pl.id)); setAsking(null); }}>
+                  The link {pl.name} has now stops working at once, and the seat cannot be brought back: a new seat gets a new link.
+                </Ask>
+              )}
             </div>
           );
         })}
@@ -732,6 +770,8 @@ function Guests(p: { game: Game; readOnly: boolean; onSave: SaveGame }) {
   const { game } = p;
   const [replaced, setReplaced] = useState<string | null>(null);
   const [menu, setMenu] = useState<string | null>(null);
+  /** The link about to be replaced, until the GM says yes or no. */
+  const [asking, setAsking] = useState<string | null>(null);
   useEffect(() => {
     if (!menu) return;
     const close = () => setMenu(null);
@@ -755,7 +795,8 @@ function Guests(p: { game: Game; readOnly: boolean; onSave: SaveGame }) {
           const g = game.guestLinks.find((x) => x.id === row.id);
           if (!g) return null;
           return (
-            <div className="line" key={row.id} data-guest={row.id}>
+            <Fragment key={row.id}>
+            <div className="line" data-guest={row.id}>
               <span className="link-title">{row.title}</span>
               <span className="faint small grow">{replaced === row.id ? 'Replaced ✓ the old link is off, copy the new one.' : row.text}</span>
               <CopyButton text={guestLink(base(), game, g)} />
@@ -768,20 +809,26 @@ function Guests(p: { game: Game; readOnly: boolean; onSave: SaveGame }) {
                       <LinkOptions text={guestLink(base(), game, g)} inMenu />
                       <hr />
                       {/* Behind the menu as on a player's row: it is rare, and it cuts off everyone who has the link. */}
-                      <button className="item" data-act="new-guest-link" onClick={async () => {
-                        setMenu(null);
-                        setReplaced(null);
-                        if (!await p.onSave(newGuestKey(game, row.id))) return;
-                        setReplaced(row.id);
-                        setTimeout(() => setReplaced(null), 2500);
-                      }}>
-                        ↻ Replace link (the old one stops working)
+                      <button className="item" data-act="new-guest-link" onClick={() => { setMenu(null); setReplaced(null); setAsking(row.id); }}>
+                        ↻ Replace link…
                       </button>
                     </div>
                   )}
                 </div>
               )}
             </div>
+            {asking === row.id && (
+              <Ask act="new-guest-link" yes="Replace link" onNo={() => setAsking(null)} onYes={async () => {
+                const saved = await p.onSave(newGuestKey(game, row.id));
+                setAsking(null);
+                if (!saved) return;
+                setReplaced(row.id);
+                setTimeout(() => setReplaced(null), 2500);
+              }}>
+                Everyone who has the {row.title.toLowerCase()} link now is cut off at once. You then send the new one.
+              </Ask>
+            )}
+            </Fragment>
           );
         })}
       </div>
@@ -1133,21 +1180,36 @@ const NO_DEVICES: Devices = { cameras: [], mics: [], speakers: [] };
  * panel at the table. With the table open the table makes the change (it owns the call);
  * without it the choice is kept in this browser, where the table reads it at the start.
  */
+/**
+ * This device's saved choices, for the cards that show them while no table is open. An open
+ * table saves its own changes, so they are read again when it closes: the card must not show
+ * what was chosen before the table opened.
+ */
+function useSavedPrefs(live: boolean) {
+  const state = useState(loadPrefs);
+  const [, setPrefs] = state;
+  useEffect(() => {
+    if (!live) setPrefs(loadPrefs());
+  }, [live, setPrefs]);
+  return state;
+}
+
 function DevicesCard(p: { live: boolean }) {
   const getLive = useLiveDevices();
   const live = p.live ? getLive() : null;
-  const [prefs, setPrefs] = useState(loadPrefs);
+  const [prefs, setPrefs] = useSavedPrefs(!!live);
   const [devices, setDevices] = useState<Devices>(NO_DEVICES);
   const change = (c: Parameters<typeof savePrefs>[0]) => setPrefs(savePrefs(c));
   const refresh = useCallback(() => {
     void listDevices().then(setDevices).catch(() => undefined);
   }, []);
+  const isLive = !!live;
   useEffect(() => {
-    if (live) return;
+    if (isLive) return;
     refresh();
     navigator.mediaDevices?.addEventListener?.('devicechange', refresh);
     return () => navigator.mediaDevices?.removeEventListener?.('devicechange', refresh);
-  }, [!!live, refresh]);
+  }, [isLive, refresh]);
 
   if (live) return <div className="gs-rows"><DeviceSettings {...live} /></div>;
   const cleanup = prefs.cleanup !== false;
@@ -1189,7 +1251,7 @@ const plainTint = (b: 'dark' | 'light') => BASES[b].bg;
 function Look(p: { game: Game; readOnly: boolean; tableOpen: boolean; onSave: SaveGame }) {
   const getLive = useLiveDevices();
   const live = getLive();
-  const [prefs, setPrefs] = useState(loadPrefs);
+  const [prefs, setPrefs] = useSavedPrefs(!!live);
   const own = {
     layout: live?.layout ?? prefs.layout ?? 'auto',
     theme: live?.theme ?? prefs.theme ?? 'system',
@@ -1261,7 +1323,7 @@ function Look(p: { game: Game; readOnly: boolean; tableOpen: boolean; onSave: Sa
     if (!timer.current) return;
     clearTimeout(timer.current);
     send();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, []);
   /** A pick still waiting goes along with the next whole save, so neither undoes the other. */
   const waiting = () => {
     if (!timer.current) return gameRef.current.themeCustom;
@@ -1410,14 +1472,11 @@ function WholeGame(p: { game: Game; store: Store; readOnly: boolean; live: boole
         </form>
       )}
       {mode === 'reset' && (
-        <div className="gs-ask" data-section="reset">
-          <span className="grow small">
-            All links change. People with old links may still meet in the previous room.
-            {p.live && <b> This closes your table and ends any active session.</b>} You then send the new links.
-          </span>
-          <button onClick={() => setMode(null)}>Cancel</button>
-          <button className="danger-btn solid" data-act="reset-links-yes" onClick={() => void p.onReset().then(saved => { setMode(null); setDone(saved); })}>Reset all links</button>
-        </div>
+        <Ask act="reset-links" section="reset" yes="Reset all links" onNo={() => setMode(null)}
+          onYes={async () => { const saved = await p.onReset(); setMode(null); setDone(saved); }}>
+          All links change. People with old links may still meet in the previous room.
+          {p.live && <b> This closes your table and ends any active session.</b>} You then send the new links.
+        </Ask>
       )}
       {mode === 'move' && <MoveGame game={p.game} store={p.store} />}
       {done && <div className="small set-enforced">Done. Every link is new: copy them again and send them out.</div>}

@@ -114,7 +114,6 @@ export function GmApp() {
       }
       setLoaded(true);
     }).catch((e: Error) => setError(e.message));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [store]);
 
   // The other tab left the table and released its hold.

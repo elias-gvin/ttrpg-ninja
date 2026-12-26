@@ -3,7 +3,10 @@ import type { TableState } from '../protocol/messages';
 export const EMPTY_MS = 120_000;
 export const GM_AWAY_MS = 30 * 60_000;
 const WARN_MS = 5 * 60_000;
+/** A GM page back after a long absence waits this long for a seat to say that play went on... */
 export const CHECK_MS = 8_000;
+/** ...and up to this long while a seat is at the table and has not said it yet: its link may be slow. */
+export const CHECK_MOST_MS = 30_000;
 
 /** A disconnected group can only decide from the presences it has actually seen.
  * An ended session ID wins over stale announcements for that same evening. */

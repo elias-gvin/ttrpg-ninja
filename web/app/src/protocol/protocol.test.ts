@@ -70,6 +70,20 @@ describe('messages', () => {
     expect(parse({ ...chat, t: 'tableChat', receipt: -1 }).ok).toBe(false);
     expect(parse({ ...chat, period: 0, receipt: undefined }).ok).toBe(true);
   });
+  it('one chat line that cannot be shown does not take the lines sent with it', () => {
+    const base = { app: 'table', v: PROTOCOL, from: 'gm' };
+    const line = (id: string, more = {}) => ({ id, name: 'Ann', from: 'p', at: 1, text: 'hello', ...more });
+    const tooLong = { id: 'p:2', name: 'Ann', from: 'p', at: 2, roll: { expr: '999d1000', detail: 'x'.repeat(4001), total: 1 } };
+    for (const packet of [{ ...base, t: 'chat', period: 5, items: [line('p:1'), tooLong, line('p:3')] },
+      { ...base, t: 'tableChat', period: 5, items: [line('p:1'), tooLong, line('p:3')] }]) {
+      const parsed = parse(packet);
+      expect(parsed.ok && 'items' in parsed.msg && parsed.msg.items.map(item => item.id)).toEqual(['p:1', 'p:3']);
+    }
+    // Nothing left to show: the packet is refused as before.
+    expect(parse({ ...base, t: 'chat', period: 5, items: [tooLong] }).ok).toBe(false);
+    expect(parse({ ...base, t: 'tableChat', period: 5, items: [tooLong] }).ok).toBe(false);
+  });
+
   it('a say may carry a file instead of a text, a roll or a picture (N4)', () => {
     const file = { name: 'map.pdf', type: 'application/pdf', bytes: 1000 };
     expect(parse(make<SayMsg>('u1', { t: 'say', period: 0, id: 'x', file })).ok).toBe(true);

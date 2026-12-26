@@ -1,7 +1,7 @@
 // The GM's page as the hub of the chat, checked with pages wired together in memory
 // instead of over the network.
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../config',async importReal => {
   const mod = await importReal<typeof import('../config')>();
@@ -102,17 +102,26 @@ vi.mock('../rtc/room', () => {
       return true;
     }
     send(msg: unknown, uuid?: string) {
-      const copy = JSON.parse(JSON.stringify(msg));
-      if (['track','trackGet','hello','approval','denied','deleteChat','marks','mark','mget','spectators', 'archive', 'rules', 'feed', 'proof', 'challenge', 'gmProof', 'presence', 'tableChat', 'chatAck', 'end'].includes(copy.t)) {
-        expect(parse(copy).ok, copy.t).toBe(true);
+      // As the real room does: what the parser refuses never arrives, and each receiver gets its own parsed copy.
+      const text = JSON.stringify(msg);
+      const first = parse(JSON.parse(text));
+      if (!first.ok) {
+        dropped.push(`${(msg as { t?: string }).t}: ${first.reason}`);
+        return;
       }
+      // The parser takes single chat lines out of a batch: that is a refusal too.
+      const lines = (m: unknown) => (m as { items?: unknown[] }).items?.length ?? 0;
+      if (lines(first.msg) !== lines(msg)) dropped.push(`${(msg as { t?: string }).t}: ${lines(msg) - lines(first.msg)} chat lines taken out`);
       for (const other of rooms.get(this.opts.room)?.values() ?? []) {
         if (other === this || (uuid && other.uuid !== uuid)) continue;
-        other.onMessage(copy, this.uuid);
+        const parsed = parse(JSON.parse(text));
+        if (parsed.ok) other.onMessage(parsed.msg, this.uuid);
       }
     }
   }
-  return { Room: FakeRoom, __reset: () => rooms.clear() };
+  /** Messages the parser refused. A test that sends one on purpose takes it from here; any other is a bug. */
+  const dropped: string[] = [];
+  return { Room: FakeRoom, __reset: () => rooms.clear(), __dropped: dropped };
 });
 
 import { make, parse, PROTOCOL, type BackupMsg, type FeedMsg, type SayMsg, type ChatMsg, type GmProofMsg, type PresenceMsg, type RosterMsg } from '../protocol/messages';
@@ -121,7 +130,7 @@ import { chatFromLog, upsert, PART_CHARS, type ChatImage, type ChatItem, type Lo
 import { prepareAccess } from './access';
 import { readArchive, validRecord } from './archive';
 import { parseLink } from '../protocol/link';
-import { CHECK_MS, EMPTY_MS, GM_AWAY_MS } from './tableClock';
+import { CHECK_MOST_MS, CHECK_MS, EMPTY_MS, GM_AWAY_MS } from './tableClock';
 import { guestLink, newGame, newPlayer, playerLink, recordingLink, type Game } from './game';
 import { BELL_TEXT, FileProblem, MEDIA_TIMEOUT_MS, Session } from './session';
 import { memoryDisk, FilesHost } from './files';
@@ -276,6 +285,9 @@ describe('optional GM approval for shared links', () => {
 });
 
 beforeEach(() => (roomModule as unknown as { __reset(): void }).__reset());
+/** What the parser refused since the last call. Without this call in a test, a refused message fails it. */
+const refused = () => (roomModule as unknown as { __dropped: string[] }).__dropped.splice(0);
+afterEach(() => expect(refused(), 'messages the parser refused').toEqual([]));
 
 it('offers a camera relay only to admitted seats and accepts acknowledgements only for the current channel', async () => {
   const { gm, a, b, w, ann } = await table();
@@ -453,6 +465,79 @@ describe('chat through the GM', () => {
     for (const s of [t.a, t.b, t.w]) expect(s.chatView()[0].roll?.total).toBe(it0.roll?.total);
     expect(t.a.chatView()).toHaveLength(1);
     expect(log.some((e) => e.type === 'reveal')).toBe(true);
+  });
+
+  it('a roll too long to show is refused to its sender, and the chat of the others goes on', async () => {
+    const t = await table();
+    t.a.say({ kind: 'text', text: 'before' });
+    t.a.say({ kind: 'roll', expr: '999d1000', blind: false });
+    await settle();
+    t.b.say({ kind: 'text', text: 'after' });
+    await settle();
+    // Only Ann is told. Nobody holds a line that another page would refuse, and history still arrives.
+    expect(texts(t.a)).toEqual(['before', '"999d1000" has too many dice to show every one. Roll fewer at a time.', 'after']);
+    for (const s of [t.gm, t.b, t.w]) expect(texts(s)).toEqual(['before', 'after']);
+  });
+
+  it('a GM page that goes quiet for some seconds keeps its screen, its music and the chat', async () => {
+    const { gm, a } = await table();
+    await gm.startShare();
+    await gm.startMusic({ id: 'm' } as unknown as MediaStream, 'device');
+    await settle();
+    tick(gm, a);
+    await settle();
+    const room = a.room as unknown as { peers: Map<string, { link?: string }>; watching: string | null; musicWatching: string | null; onChange(): void };
+    a.say({ kind: 'text', text: 'before' });
+    await settle();
+    expect(a.canDelete(a.chat[0])).toBe(true);
+    const state = () => [a.gmPresent, a.canAskGm, !!room.watching, !!room.musicWatching];
+    const link = (now: string) => {
+      room.peers.get(gm.gmId!)!.link = now;
+      room.onChange();
+    };
+    expect(state()).toEqual([true, true, true, true]);
+    // What the room does after six seconds without a word: a badge on the GM's tile.
+    link('recovering');
+    expect(state()).toEqual([true, true, true, true]);
+    // Nothing is sent into the silence: the chat box says so and keeps the text.
+    expect([a.gmQuiet, a.canSay, a.say({ kind: 'text', text: 'into the silence' })]).toEqual([true, false, false]);
+    expect([a.canAnnotate, a.canDelete(a.chat[0])]).toEqual([false, false]);
+    link('ok');
+    expect([a.gmQuiet, a.canSay, a.say({ kind: 'text', text: 'heard again' })]).toEqual([false, true, true]);
+    await settle();
+    expect(texts(gm)).toEqual(['before', 'heard again']);
+    // A silence so long that the room calls the connection lost: the same as gone.
+    link('lost');
+    expect(state()).toEqual([false, false, false, false]);
+    link('ok');
+    tick(a);
+    await settle();
+    tick(gm, a);
+    await settle();
+    expect(state()).toEqual([true, true, true, true]);
+    // Gone for real: the room dropped the connection.
+    await gm.close();
+    expect(state()).toEqual([false, false, false, false]);
+  });
+
+  it('a seat the GM page lost sight of for a moment gets back on the roster by itself', async () => {
+    const { gm, a, ann } = await table();
+    const room = gm.room as unknown as { peers: Map<string, unknown>; onChange(): void };
+    const seen = room.peers.get(ann.id);
+    // One-sided: the GM's page drops Ann and sees her again on the same connection. Ann's page noticed nothing.
+    room.peers.delete(ann.id);
+    room.onChange();
+    room.peers.set(ann.id, seen);
+    room.onChange();
+    expect(gm.roster.has(ann.id)).toBe(false);
+    for (let i = 0; i < 6; i++) {
+      tick(gm, a);
+      await settle();
+    }
+    expect(gm.roster.has(ann.id)).toBe(true);
+    a.say({ kind: 'text', text: 'still here' });
+    await settle();
+    expect(texts(gm)).toEqual(['still here']);
   });
 
   it("the GM's secret roll hides even the dice", async () => {
@@ -2182,8 +2267,13 @@ describe('files and notes (N11)', () => {
     expect(t.g.hasFiles).toBe(false);
     expect(t.w.hasFiles).toBe(false);
     expect(await code(t.g.fileList())).toBe('denied');
-    // A page that skips its own checks is still refused by the GM's page.
-    for (const s of [t.g, t.w]) expect(await raw(s, { op: 'write', name: 'x.md', bytes: 0 })).toMatchObject({ ok: false, error: 'denied' });
+    // A page that skips its own checks: a request the protocol does not have never arrives,
+    // and one it has is refused by the GM's page.
+    for (const s of [t.g, t.w]) {
+      expect(await raw(s, { op: 'write', name: 'x.md', bytes: 0 })).toBeUndefined();
+      expect(await raw(s, { op: 'list' })).toMatchObject({ ok: false, error: 'denied' });
+    }
+    expect(refused()).toEqual(['freq: malformed', 'freq: malformed']);
     expect(t.disk.files.size).toBe(0);
   });
 
@@ -2191,9 +2281,10 @@ describe('files and notes (N11)', () => {
     const t = await filesTable();
     await t.gm.fileWrite('secret.md', new Blob(['plans']));
     await t.b.fileWrite('bob.md', new Blob(['mine']));
-    // A path in the name is refused on the page, and by the GM's page for a page that skips that check.
+    // A path in the name is refused on the page. From a page that skips that check it never arrives.
     expect(await code(t.a.fileRead('../gm/secret.md'))).toBe('name');
-    expect(await raw(t.a, { op: 'read', name: '../gm/secret.md' })).toMatchObject({ ok: false, error: 'kind' });
+    expect(await raw(t.a, { op: 'read', name: '../gm/secret.md' })).toBeUndefined();
+    expect(refused()).toEqual(['freq: malformed']);
     // The GM's own kinds are refused for a player.
     expect(await code(t.a.fileWrite('x.excalidraw', new Blob(['{}'])))).toBe('kind');
     expect(await code(t.a.fileRead('bob.md'))).toBe('missing');
@@ -2357,9 +2448,11 @@ describe('files and notes (N11)', () => {
   it('legacy requests cannot change anything on the GM disk', async () => {
     const t = await filesTable();
     await t.disk.write(t.ann.id, 'x.md', new Blob(['old']));
+    // The protocol has no such requests any more: they do not arrive.
     for (const op of ['write', 'rename', 'delete']) {
-      expect(await raw(t.a, { op, name: 'x.md', to: 'y.md', bytes: 0 })).toMatchObject({ ok: false, error: 'denied' });
+      expect(await raw(t.a, { op, name: 'x.md', to: 'y.md', bytes: 0 })).toBeUndefined();
     }
+    expect(refused()).toHaveLength(3);
     expect(await (await t.disk.read(t.ann.id, 'x.md'))?.blob.text()).toBe('old');
     expect(await code(t.a.fileWrite('big.md', new Blob(['x'.repeat(300_000)])))).toBe('big');
   });
@@ -2836,6 +2929,42 @@ describe('one table across sessions', () => {
       time.mockReturnValue(Date.now() + 1);
       tick(guest, w);
       expect([guest.phase, w.phase]).toEqual(['ended', 'ended']);
+    } finally { time.mockRestore(); }
+  });
+
+  it('a GM page back after a long absence waits longer for a seat that is at the table', async () => {
+    const { seat, host } = await setup();
+    const now = Date.now();
+    const back = host(now - 300_000, now - EMPTY_MS - 1);
+    await join(back);
+    // Ann's page is at the table but has not said anything yet: a slow link, or the GM check is still going.
+    const a = seat(0);
+    await (a.room as unknown as { join(): Promise<void> }).join();
+    const time = vi.spyOn(Date, 'now');
+    try {
+      time.mockReturnValue(now + CHECK_MS + 100);
+      tick(back);
+      expect([back.checking, back.startedAt]).toEqual([true, null]);
+      time.mockReturnValue(now + CHECK_MOST_MS + 100);
+      tick(back);
+      expect([back.checking, back.startedAt]).toEqual([false, null]);
+    } finally { time.mockRestore(); }
+  });
+
+  it('...but not for a seat that answered and was not in that session', async () => {
+    const { seat, host } = await setup();
+    const now = Date.now();
+    const back = host(now - 300_000, now - EMPTY_MS - 1);
+    const a = seat(0);
+    await join(back, a);
+    // Ann's page proves itself and says hello. It has no session to resume: that is an answer.
+    await discover(back, a);
+    expect(back.checking).toBe(true);
+    const time = vi.spyOn(Date, 'now');
+    try {
+      time.mockReturnValue(now + CHECK_MS + 100);
+      tick(back);
+      expect([back.checking, back.startedAt]).toEqual([false, null]);
     } finally { time.mockRestore(); }
   });
 

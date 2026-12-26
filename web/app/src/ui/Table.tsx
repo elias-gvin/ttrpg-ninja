@@ -14,7 +14,7 @@ import { tighter } from '../rtc/quality';
 import { MediaSettings } from './MediaSettings';
 import { BoardSlot } from './BoardSlot';
 import { Chat, ChatDeliveryNotice } from './Chat';
-import { Files, PlayerFileSettings, unsavedOf, type FilesSize } from './Files';
+import { addingOf, Files, PlayerFileSettings, unsavedOf, type FilesSize } from './Files';
 import type { JoinResult } from './JoinScreen';
 import { MusicBar, useGmMusic } from './Music';
 import { Settings } from './Settings';
@@ -106,7 +106,7 @@ export function Table({ link, id, joined, onLeft, onMoved, onConflict, gm, topSl
   const watch = link.role === 'watch';
   const [showPeople, setShowPeople] = useState(false);
   const [open, setOpen] = useState<TableMenu>(null);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<'yes' | 'no'>();
   // On a phone a panel covers the whole table (N13), so a player there starts at the table.
   const phone = usePhoneLayout() && !gm;
   const [panel, setPanel] = useState<PanelName | null>(() => phone ? null : savedPanel());
@@ -164,9 +164,10 @@ export function Table({ link, id, joined, onLeft, onMoved, onConflict, gm, topSl
 
   const copyInvite = async () => {
     const url = buildLink(location.href, { room: link.room, password: joined.password, game: link.game });
-    await navigator.clipboard.writeText(url).catch(() => undefined);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    // Never "Copied" when nothing was copied: the person would send an empty paste.
+    // No clipboard at all on a page that is not served securely.
+    setCopied(await (navigator.clipboard?.writeText(url) ?? Promise.reject()).then(() => 'yes' as const, () => 'no' as const));
+    setTimeout(() => setCopied(undefined), 2000);
   };
 
   const leave = () => {
@@ -222,7 +223,9 @@ export function Table({ link, id, joined, onLeft, onMoved, onConflict, gm, topSl
 
   const [seenCopies, seen] = useState(0);
   useEffect(() => { if (filesOpen) seen(session.filesRevision); }, [filesOpen, session.filesRevision]);
-  const filesAlert = filesTrouble ? 'A note is NOT saved' : session.personal?.error || session.copies?.error || session.backup?.error || session.historyWarning;
+  const uploads = addingOf(session);
+  const notAdded = useSyncExternalStore(useCallback((fn: () => void) => uploads.subscribe(fn), [uploads]), () => uploads.anyFailed);
+  const filesAlert = filesTrouble ? 'A note is NOT saved' : notAdded ? 'A file was NOT added' : session.personal?.error || session.copies?.error || session.backup?.error || session.historyWarning;
   const filesHint = filesAlert || (session.waitingForStorage && !session.filesReachable ? 'Choose storage to receive a file'
     : session.copies?.offers.length ? 'Someone sent you a file' : session.copies?.declined.length ? 'A file you sent was rejected'
     : session.backup?.conflicts.length ? 'A file differs from your backup' : session.backup?.missing.length ? 'Your backup has files that are not here'
@@ -383,7 +386,7 @@ export function Table({ link, id, joined, onLeft, onMoved, onConflict, gm, topSl
         {session.capture && <CaptureControls capture={session.capture} session={session} active={active} />}
         {topSlot}
         {/* A free room has no GM page to hand out links. */}
-        {phase === 'free' && <button className="quiet" onClick={() => void copyInvite()}>{copied ? 'Copied ✓' : '⧉ Copy invite link'}</button>}
+        {phase === 'free' && <button className="quiet" onClick={() => void copyInvite()}>{copied === 'yes' ? 'Copied ✓' : copied === 'no' ? 'Could not copy' : '⧉ Copy invite link'}</button>}
       </header>
 
       {active && room.relay && (room.relay.issue || room.relay.state !== 'direct') && <div className="data-sources" role="status">
@@ -419,8 +422,10 @@ export function Table({ link, id, joined, onLeft, onMoved, onConflict, gm, topSl
           {idle && !session.canAskGm && <span data-gm-away>{session.gmPresent ? 'Reconnecting to GM…' : 'GM offline'}</span>}
         </div>
       )}
-      {connected && active && !session.canAskGm && session.gmPresent && (
-        <div className="banner" role="status">Reconnecting to GM…</div>
+      {connected && active && (session.gmQuiet || !session.canAskGm) && session.gmPresent && (
+        <div className="banner" role="status" data-gm-quiet={session.gmQuiet || undefined}>
+          Reconnecting to GM…{session.gmQuiet && ' The screen and the music stay. Chat and dice wait until the GM’s page is heard again.'}
+        </div>
       )}
       {connected && active && !session.gmPresent && (
         <div className="banner" role="status" data-gm-away data-gm-warning={session.gmWarning || undefined}>

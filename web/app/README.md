@@ -13,12 +13,13 @@ Open [the GM page](http://127.0.0.1:5173/) in desktop Chromium, Chrome or Edge. 
 
 | Command | What it exercises |
 | --- | --- |
-| `npm run verify` | Run the Pages test suite and build the site, as in pull requests and releases |
+| `npm run verify` | Check the React hooks rules, run the Pages test suite and build the site, as in pull requests and releases |
+| `npm run lint` | Only the two React hooks rules. A rule is switched off in one place only with the reason beside it |
 | `npm test -- --no-file-parallelism --testTimeout=20000` | Unit and state tests with the same settings as Pages |
 | `npm run build` | TypeScript and the static site in `dist/` |
 | `npm run preview` | Serve the built site on port 5173 after stopping the dev server |
 | `node test/camera-performance.mjs` | Local Chromium benchmark with a synthetic 720p source. Compare delivered FPS, active workers and main-thread busy time with and without the matching preview on the same machine. |
-| `npm run test:browser` | Local GM, player and phone layouts, board recovery, files, recording and media profiles |
+| `npm run test:browser` | Local GM, player and phone layouts, board recovery, files, recording and media profiles. Actions runs it on pull requests, tags and `develop` |
 | `npm run test:extension` | Load the [optional GM extension](../chromium-music/README.md) in a temporary Chromium profile and check real tab audio and changing artwork on port 5473 |
 | `python3 test/linux-music/run.py --desktop` | [VLC and PipeWire](../linux-music/README.md) through Native Messaging into the GM page in a temporary profile |
 | `npm run test:live` | Serve the existing build on port 5463 and check real VDO.Ninja signalling, guest admission, switching devices and chat attachments |

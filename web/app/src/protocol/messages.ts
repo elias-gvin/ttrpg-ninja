@@ -341,7 +341,10 @@ export function parse(data: unknown): Parsed {
       return { ok: true, msg: d as unknown as PresenceMsg };
     case 'tableChat':
       if (!Number.isSafeInteger(d.period) || !Array.isArray(d.items) || !d.items.length || d.items.length > 100
-        || !d.items.every(validItem) || (d.history !== undefined && d.history !== true)) return bad;
+        || (d.history !== undefined && d.history !== true)) return bad;
+      // One bad line does not take the others with it.
+      d.items = d.items.filter(validItem);
+      if (!(d.items as unknown[]).length) return bad;
       return { ok: true, msg: d as unknown as TableChatMsg };
     case 'end':
       if (!time(d.startedAt) || !time(d.at)) return bad;
@@ -567,9 +570,14 @@ export function parse(data: unknown): Parsed {
       if (!good) return { ok: false, reason: 'malformed' };
       return { ok: true, msg: { app: 'table', v: d.v, from: d.from, t: 'ppart', key: d.key as string, i, n, data: d.data as string } as PicPartMsg };
     }
-    case 'chat':
-      if (!Array.isArray(d.items) || !d.items.every(validItem)) return { ok: false, reason: 'malformed' };
+    case 'chat': {
+      if (!Array.isArray(d.items)) return { ok: false, reason: 'malformed' };
+      // One bad line does not take the others with it: a history batch holds up to 20.
+      const lines = d.items.filter(validItem);
+      if (d.items.length && !lines.length) return { ok: false, reason: 'malformed' };
+      d.items = lines;
       return { ok: true, msg: d as unknown as ChatMsg };
+    }
     default:
       return { ok: false, reason: 'malformed' };
   }

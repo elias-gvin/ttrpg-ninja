@@ -9,7 +9,7 @@ Choose a workspace folder to store games, invitations, GM files, boards and logs
 - **Spectator** uses the spectator link, waits for the session and sees the published table. Spectators can comment to their own audience and optionally include the GM.
 - **OBS** uses a separate recording link. It waits for the session and receives only its selected output.
 
-In **People**, **Disconnect from table** lets the same player rejoin. Replace a personal link to invalidate the old link and keep the seat. Removing the seat retires it. Reset links in the relevant settings section if a shared link leaks. Revocation applies when the new access settings reach the table. [Privacy & Security](privacy.md)
+In **People**, **Disconnect from table** lets the same player rejoin. Replace a personal link to invalidate the old link and keep the seat. Removing the seat retires it. Both ask first, because the person is cut off at once. Reset links in the relevant settings section if a shared link leaks. Revocation applies when the new access settings reach the table. [Privacy & Security](privacy.md)
 
 Every link also lets its page check that it talks to your page and to nobody who took your place while you were away. You do nothing for this. A guest, spectator or OBS link copied before this check existed still works without it. Copy it once more to protect it.
 
@@ -19,7 +19,7 @@ Every link also lets its page check that it talks to your page and to nobody who
 2. Switch between **Table** and **Game settings** during a session to adjust people, quality, appearance or recording links. The call and timer continue while you change views.
 3. Use **End session** to close play for everyone. Regular participants can stay at the table. Guests and spectators are removed from play and OBS waits for the next start. Use **Leave table** to close your own connection.
 
-If the GM reloads, regular players can continue while connected. The GM can return to the same timer. Restart browser capture when prompted. If everyone who can keep the session alive disconnects, there is a two-minute return window. If regular players remain without the GM, the session warns at 25 minutes and ends at 30 minutes. Spectators and OBS do not extend either window.
+If the GM's page goes quiet for some seconds, its tile says **reconnecting…**. The screen, the music and the people stay as they are, and chat and dice wait until the page is heard again. If the GM reloads, regular players can continue while connected. The GM can return to the same timer. Restart browser capture when prompted. If everyone who can keep the session alive disconnects, there is a two-minute return window. If regular players remain without the GM, the session warns at 25 minutes and ends at 30 minutes. Spectators and OBS do not extend either window.
 
 ## Prepare a map during play
 

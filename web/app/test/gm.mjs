@@ -426,6 +426,7 @@ try {
   await check('making a new link puts the old link out; the new link works', async () => {
     await click(gm, '[data-player="Bob"] [aria-label="More for Bob"]');
     await click(gm, '[data-player="Bob"] [data-act=new-link]');
+    await click(gm, '[data-act=new-link-yes]');
     const ms = await until('old Bob page is refused', async () => (await left(bob)) === 'denied', 15000);
     const fresh = await playerLinkOf('Bob');
     if (fresh === bobLink) throw new Error('the link did not change');

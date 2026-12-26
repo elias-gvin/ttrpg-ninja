@@ -1,3 +1,4 @@
+import { MAX_ROLL, MAX_ROLL_DETAIL } from './dice';
 import type { MusicEvent } from './musicTimeline';
 // The chat: messages and dice rolls, and who is shown what.
 //
@@ -5,7 +6,7 @@ import type { MusicEvent } from './musicTimeline';
 // Authenticated permanent seats can also exchange text and public rolls directly.
 
 export const MAX_TEXT = 2000;
-export const MAX_ROLL = 120;
+export { MAX_ROLL };
 /** Initial render window. Reveal and catch-up use the entire current session. */
 export const CHAT_PAGE_SIZE = 300;
 
@@ -276,7 +277,7 @@ export function validItem(v: unknown): v is ChatItem {
   if (it.roll !== undefined) {
     const r = it.roll as Record<string, unknown>;
     if (!r || typeof r !== 'object') return false;
-    if (!opt(r.expr, MAX_ROLL) || !opt(r.detail, 4000)) return false;
+    if (!opt(r.expr, MAX_ROLL) || !opt(r.detail, MAX_ROLL_DETAIL)) return false;
     if (r.total !== undefined && typeof r.total !== 'number') return false;
   }
   if (it.image !== undefined && !validImage(it.image)) return false;

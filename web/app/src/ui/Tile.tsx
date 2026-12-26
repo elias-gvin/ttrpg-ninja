@@ -29,7 +29,7 @@ export interface TileProps {
   mic: boolean;
   cam: boolean;
   me?: boolean;
-  link?: 'ok' | 'recovering';
+  link?: 'ok' | 'recovering' | 'lost';
   volume?: number;
   /** No sound from this tile at all (a recording page with sound off): muted video may always autoplay. */
   muted?: boolean;
@@ -110,15 +110,16 @@ export function Tile(p: TileProps) {
   const onBig = useRef(p.onBig);
   onBig.current = p.onBig;
   const [wide, setWide] = useState(false);
+  const asksBig = !!p.onBig;
   useEffect(() => {
     const el = root.current;
-    if (!el || !p.onBig) return;
+    if (!el || !asksBig) return;
     const check = () => setWide(drawnBig(el.getBoundingClientRect().width));
     check();
     const ro = new ResizeObserver(check);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [!!p.onBig]);
+  }, [asksBig]);
   const bigVideo = (wide || !!p.featured) && showVideo;
   useEffect(() => {
     onBig.current?.(bigVideo);
@@ -175,7 +176,7 @@ export function Tile(p: TileProps) {
   return (
     <div
       ref={root}
-      className={'tile' + (p.link === 'recovering' ? ' recovering' : '') + (p.speaking && p.mic ? ' speaking' : '')}
+      className={'tile' + (p.link && p.link !== 'ok' ? ' recovering' : '') + (p.speaking && p.mic ? ' speaking' : '')}
       data-speaking={p.speaking && p.mic ? '1' : undefined}
       data-big={p.big && !showVideo ? '1' : undefined}
       data-peer={p.id}
@@ -189,7 +190,7 @@ export function Tile(p: TileProps) {
       <video ref={video} autoPlay playsInline muted={p.me || p.muted} className={p.me ? 'mirror' : ''} style={{ visibility: showVideo ? 'visible' : 'hidden' }} />
       {!showVideo && p.big && p.avatar && <img className="avatar-back" src={p.avatar} alt="" aria-hidden />}
       {!showVideo && <Avatar name={p.name} image={picture} size={p.avatar ? (large ? 'large' : 'small') : undefined} />}
-      {p.link === 'recovering' && <div className="veil">reconnecting…</div>}
+      {p.link && p.link !== 'ok' && <div className="veil">reconnecting…</div>}
       {p.away && (
         <span className="away-badge" title={p.me ? 'You are away' : `${p.name} stepped away`}>
           ☕ Away

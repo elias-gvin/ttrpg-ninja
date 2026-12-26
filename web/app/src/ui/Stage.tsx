@@ -51,6 +51,9 @@ export function Stage({ share, shareName, shareMuted, speakerId, layout, tiles, 
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [aspect, setAspect] = useState(16 / 9);
 
+  // The measured element is another one when the page switches between placed tiles
+  // ("Speaker big") and the flex layout, e.g. a phone turned to the phone layout (N13).
+  const placed = layout === 'speaker' && !phone;
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
@@ -59,9 +62,7 @@ export function Stage({ share, shareName, shareMuted, speakerId, layout, tiles, 
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-    // The measured element is another one when the page switches between placed tiles
-    // ("Speaker big") and the flex layout, e.g. a phone turned to the phone layout (N13).
-  }, [layout === 'speaker' && !phone]);
+  }, [placed]);
 
   // "Speaker big" animates tiles that move, but not on the first render, when every size
   // is still 0 and they would fly in from the corner. Once the real places are in the DOM,

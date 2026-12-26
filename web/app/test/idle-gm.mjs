@@ -359,6 +359,9 @@ try {
   assert.ok(first.includes('pin=') && first.includes('sig=') && first.includes('secret='));
   await page.click('[aria-label="More for Ann"]');
   await act('new-link');
+  // Nothing changes until the GM says yes.
+  assert.equal(await link(), first);
+  await act('new-link-yes');
   await changed(first);
   const latest = await link();
   assert.ok(latest.includes('rev=2') && latest.includes('sig='));

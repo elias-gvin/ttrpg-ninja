@@ -103,7 +103,6 @@ export function useGmMusic(session: Session, away: boolean, fake?: boolean, game
   // ☕ Away (N5): what the GM sends is paused, as the GM's other sound is.
   useEffect(() => mix.current?.setPaused(away), [away]);
   // The table closes: let go of the source.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => () => close(), []);
   // The session ended or the room dropped the stream.
   useEffect(() => {

@@ -131,6 +131,7 @@ function ChatPanel({ session, draft, me, watch }: Props & { draft: ReturnType<ty
   const can = session.canSay;
   const atTable = session.phase === 'in';
   const notSent = () => (session.canSay ? 'Not sent. Check the recipient and connection and try again.' : !atTable ? 'Not sent: the GM is not connected right now.'
+    : session.gmQuiet ? 'Not sent: the GM\'s page is reconnecting, try in a moment.'
     : session.gmPresent ? 'Not sent: the GM\'s page is letting you in again, try in a moment.'
     : 'Not sent: the chat is paused until the GM is back.');
   const blind = /^\/br(\s|$)/i.test(text.trimStart());
@@ -415,8 +416,8 @@ function ChatPanel({ session, draft, me, watch }: Props & { draft: ReturnType<ty
               maxLength={MAX_TEXT}
               disabled={!can || busy}
               // Short, so it fits the box; the whole reason is in the tooltip and in the notice above the table.
-              title={!can && !session.checking && atTable ? (session.gmPresent ? "The GM's page is letting you in again." : "Paused until the GM is back: chat and dice go through the GM's computer. It comes back by itself.") : undefined}
-              placeholder={session.checking ? 'Checking session…' : !can ? (!atTable ? 'The chat works when the GM is connected' : session.gmPresent ? 'One moment…' : 'Paused: GM is away') : toName && !rolling ? `Direct message to ${toName}` : 'Message…'}
+              title={!can && !session.checking && atTable ? (session.gmQuiet ? "Nothing has been heard from the GM's page for some seconds. Chat and dice go through it, so they wait. It comes back by itself." : session.gmPresent ? "The GM's page is letting you in again." : "Paused until the GM is back: chat and dice go through the GM's computer. It comes back by itself.") : undefined}
+              placeholder={session.checking ? 'Checking session…' : !can ? (!atTable ? 'The chat works when the GM is connected' : session.gmQuiet ? 'The GM is reconnecting…' : session.gmPresent ? 'One moment…' : 'Paused: GM is away') : toName && !rolling ? `Direct message to ${toName}` : 'Message…'}
               onChange={(e) => { setText(e.target.value); setNote(undefined); setPick(0); }}
               aria-label="Message"
               autoComplete="off"

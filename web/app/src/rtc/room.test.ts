@@ -3,7 +3,7 @@ import { make, type HelloMsg, type PingMsg } from '../protocol/messages';
 import { recWant } from '../protocol/link';
 import { prepareAccess } from '../state/access';
 import { newGame, newPlayer } from '../state/game';
-import { Room, type RoomOptions } from './room';
+import { LOST_AFTER_MS, Room, type RoomOptions } from './room';
 
 const mock = vi.hoisted(() => ({
   view: vi.fn(async (_id: string, _want: object) => {}),
@@ -321,6 +321,28 @@ it('shows a screen and plays music only from the connection the sharer\'s page v
   expect(shown()).toEqual([fresh]);
   expect(shown()).not.toContain(stale);
   await room.leave();
+});
+
+it('a silent peer is "recovering" after some seconds and "lost" when its end is never reported', async () => {
+  const r = new Room({ ...opts, id: 'p_a', waitForSession: false });
+  await r.join(stream(), { mic: false, cam: false });
+  event('listing', { streamID: 'p_b', uuid: 'u-b' });
+  const tick = () => (r as unknown as { tick(): void }).tick();
+  const link = () => r.peers.get('p_b')?.link;
+  const start = Date.now();
+  const time = vi.spyOn(Date, 'now');
+  try {
+    time.mockReturnValue(start + 7_000);
+    tick();
+    expect(link()).toBe('recovering');
+    time.mockReturnValue(start + LOST_AFTER_MS + 1_000);
+    tick();
+    expect(link()).toBe('lost');
+    // The network library saying "recovering" does not bring a lost peer back to "maybe in a moment".
+    event('connectionRecovering', { type: 'viewer', streamID: 'p_b' });
+    expect(link()).toBe('lost');
+  } finally { time.mockRestore(); }
+  await r.leave();
 });
 
 it('reports a seat conflict on a personal link and lets the user retry without kicking the first device', async () => {

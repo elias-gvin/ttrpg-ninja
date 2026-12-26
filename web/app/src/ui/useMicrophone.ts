@@ -10,6 +10,9 @@ export function useMicrophone(room: Room, joined: JoinResult, changed: () => voi
   const waiting = useRef<AbortController | null>(null);
   const closed = useRef(false);
   const generation = useRef(0);
+  const switching = useRef<Promise<void>>(Promise.resolve());
+  /** The device and clean-up setting asked for last; the device stays unset until one is picked here. */
+  const wanted = useRef<{ deviceId?: string; clean: boolean } | null>(null);
   // The microphone as the device gives it: what the level bar and the speaking outline
   // listen to. Without a sensitivity threshold this is also the track that is sent. With
   // one, the gate's track is sent, and this is the gate's own feed.
@@ -79,8 +82,29 @@ export function useMicrophone(room: Room, joined: JoinResult, changed: () => voi
     waiting.current = new AbortController();
     window.addEventListener('pointerdown', onClick, { signal: waiting.current.signal });
   };
-  /** Open a microphone and put it where the old one was. */
-  const replaceMic = async (deviceId: string | undefined, clean: boolean) => {
+  /**
+   * Open the microphone again, with another device or another clean-up setting, and put it
+   * where the old one was. One switch at a time, and each opens what is wanted when it runs:
+   * a slow device opening late, or a clean-up toggle pressed meanwhile, must not bring back
+   * the microphone chosen before.
+   */
+  const replaceMic = (change: { deviceId?: string; clean: boolean }) => {
+    wanted.current = { ...wanted.current, ...change };
+    const next = switching.current.catch(() => undefined).then(async () => {
+      if (closed.current) return;
+      const want = wanted.current!;
+      try {
+        await openMic(want.deviceId ?? rawMic.current?.getSettings().deviceId, want.clean);
+      } catch (error) {
+        // A device that did not open is not wanted any more: the next switch starts from the one that works.
+        if (wanted.current === want) wanted.current = { clean: want.clean };
+        throw error;
+      }
+    });
+    switching.current = next;
+    return next;
+  };
+  const openMic = async (deviceId: string | undefined, clean: boolean) => {
     const track = await openTrack('audio', deviceId, clean);
     if (closed.current) return track.stop();
     track.enabled = micOnRef.current;

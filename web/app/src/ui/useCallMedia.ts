@@ -92,8 +92,10 @@ export function useCallMedia({ session, joined, watch, closeMenu, onSession }: C
       release();
       void room.leave();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the table opens: this joins the room and the cleanup leaves it
   }, []);
 
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `release` is new on every render and guards itself with a ref
   useEffect(() => { if (moved) release(); }, [moved]);
 
   // Who is speaking: measured here, from the sound this page receives.
@@ -222,6 +224,7 @@ export function useCallMedia({ session, joined, watch, closeMenu, onSession }: C
   // The GM's bell rang for this page (N5): play it, also while away. Every ring after this
   // screen was made counts once.
   const rang = useRef(session.rang);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- after every render on purpose: the ref makes each ring count once
   useEffect(() => {
     if (session.rang === rang.current) return;
     rang.current = session.rang;
@@ -234,6 +237,7 @@ export function useCallMedia({ session, joined, watch, closeMenu, onSession }: C
   const mutes = useRef(session.mutedByGm);
   const cameraStops = useRef(session.cameraStoppedByGm);
   const [gmStoppedCamera, setGmStoppedCamera] = useState(false);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- after every render on purpose: the refs make each command count once
   useEffect(() => {
     const mute = session.mutedByGm !== mutes.current;
     const stop = session.cameraStoppedByGm !== cameraStops.current;
@@ -256,7 +260,7 @@ export function useCallMedia({ session, joined, watch, closeMenu, onSession }: C
     if (kind === 'cam' && session.saveData) return;
     try {
       if (kind === 'mic') {
-        await mic.replace(deviceId, cleanup);
+        await mic.replace({ deviceId, clean: cleanup });
       } else if (!await replaceCamera(deviceId, false)) return;
       savePrefs(kind === 'mic' ? { micId: deviceId } : { camId: deviceId });
       bump((n) => n + 1);
@@ -270,7 +274,7 @@ export function useCallMedia({ session, joined, watch, closeMenu, onSession }: C
     savePrefs({ cleanup: on });
     try {
       // The browser applies these when the microphone is opened, so open it again.
-      await mic.replace(mic.raw?.getSettings().deviceId, on);
+      await mic.replace({ clean: on });
       bump((n) => n + 1);
     } catch (err) {
       setError(`Could not reopen the microphone: ${(err as Error)?.message || String(err)}`);

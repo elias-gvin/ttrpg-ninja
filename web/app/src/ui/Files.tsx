@@ -3,9 +3,10 @@ import { BackupNotice, BackupOptions, ImportFiles, LocationChoice, Outbox, SendC
 import type { NoteVersion } from '../state/noteVersions';
 import { prepareFilePicture } from './filePicture';
 import { download } from './download';
-import { Fragment, useCallback, useDeferredValue, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useDeferredValue, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { cleanName, errorText, extsFor, freeName, allowed, sentMax, kindOf, kindsFor, limitFor, limitsLine, MAX_NOTE_BYTES, sameName, typeOf, type FileEntry, type FileError, type FileKind } from '../state/files';
 import { sizeText } from '../state/chat';
+import { AddingFiles, type Adding } from '../state/addingFiles';
 import { caretAfter, TextHistory } from '../state/history';
 import { FileProblem, type Session } from '../state/session';
 import { passing, RETRY_MS, saveDelay, UnsavedNotes, type Unsaved } from '../state/unsaved';
@@ -25,8 +26,6 @@ const GROUPS: { title: string; kinds: FileKind[] }[] = [
   { title: 'Boards', kinds: ['board'] },
   { title: 'Music', kinds: ['music'] },
 ];
-/** How long a newly added file shows a save confirmation. */
-const ARRIVED_MS = 6000;
 
 const words = (e: unknown, name?: string) => (e instanceof FileProblem ? errorText(e.code, e.code === 'exists' ? e.entry?.name ?? name : name) : (e as Error)?.message || String(e));
 const codeOf = (e: unknown) => (e instanceof FileProblem ? e.code : undefined);
@@ -45,6 +44,17 @@ export function unsavedOf(session: Session): UnsavedNotes {
     keepers.set(session, k);
   }
   return k;
+}
+
+/** Files on their way into the folder: one per session, so they go on and keep their failures while the panel is closed. */
+const adders = new WeakMap<Session, AddingFiles>();
+export function addingOf(session: Session): AddingFiles {
+  let a = adders.get(session);
+  if (!a) {
+    a = new AddingFiles((name, blob) => session.fileWrite(name, blob), words);
+    adders.set(session, a);
+  }
+  return a;
 }
 
 const seenFiles = new WeakMap<Session, Set<string>>();
@@ -74,15 +84,6 @@ function chooseFiles(exts: string[]): Promise<File[]> {
   });
 }
 
-/** A file being added to the folder or waiting for retry. */
-interface Adding {
-  id: number;
-  name: string;
-  kind: FileKind;
-  blob: Blob;
-  failed?: string;
-}
-
 interface FilesProps {
   onSettings?: () => void;
   session: Session;
@@ -105,8 +106,10 @@ export function PlayerFileSettings({ session, expanded }: { session: Session; ex
   const storage = session.personal;
   const [change, setChange] = useState(false);
   const [error, fail] = useState('');
+  const uploads = addingOf(session);
+  const adding = useSyncExternalStore(useCallback((fn: () => void) => uploads.subscribe(fn), [uploads]), () => uploads.rows.length > 0);
   if (!storage) return null;
-  const blocked = unsavedOf(session).notes.size > 0;
+  const blocked = unsavedOf(session).notes.size > 0 || adding;
   return <details className="file-options storage-options" data-set="files" open={expanded}>
     <summary>Files &amp; Storage</summary>
     <div className="storage-location">
@@ -131,7 +134,7 @@ export function PlayerFileSettings({ session, expanded }: { session: Session; ex
       if (ok) storageChanged(session);
       setChange(false);
     }} />}
-    {blocked && <small>Save your changes before switching storage.</small>}
+    {blocked && <small>{adding ? 'A file is still being added, or was not added: open Files and try it again or remove it before switching storage.' : 'Save your changes before switching storage.'}</small>}
     <BackupOptions session={session} />
   </details>;
 }
@@ -152,6 +155,10 @@ function FilesPanel({ session, size, onSize, onClose, changed, onSettings }: Fil
   const [, bump] = useState(0);
   const unsaved = unsavedOf(session);
   useEffect(() => unsaved.subscribe(() => bump((x) => x + 1)), [unsaved]);
+  const uploads = addingOf(session);
+  useEffect(() => uploads.subscribe(() => bump((x) => x + 1)), [uploads]);
+  const adding = uploads.rows;
+  const arrived = uploads.arrived;
   const { width, handle } = usePanelWidth('files-resize');
   const wide = size === 'wide';
   const isGm = session.isGm;
@@ -169,8 +176,6 @@ function FilesPanel({ session, size, onSize, onClose, changed, onSettings }: Fil
   const [deleting, setDeleting] = useState<string | null>(null);
   const [boarding, setBoarding] = useState<string | null>(null);
   const [dropping, setDropping] = useState(false);
-  const [adding, setAdding] = useState<Adding[]>([]);
-  const [arrived, setArrived] = useState<ReadonlySet<string>>(() => new Set());
   /** Leaving the open note now would leave text not saved for a reason only the person can settle: what to do if they leave anyway. */
   const [asking, setAsking] = useState<{ why: FileError; name: string; then: () => void } | null>(null);
   /** The open note's editor says here whether leaving it now would leave its text unsaved, and why. */
@@ -180,7 +185,6 @@ function FilesPanel({ session, size, onSize, onClose, changed, onSettings }: Fil
     : opened ? 'Close the file to change storage.'
     : busy || adding.length ? 'Finish saving files to change storage.' : '';
   const asked = useRef(0);
-  const addSeq = useRef(0);
   /** What was last typed in a rename box, shown again after a clash. */
   const renameTyped = useRef<string | null>(null);
   const seen = seenFiles.get(session);
@@ -203,6 +207,10 @@ function FilesPanel({ session, size, onSize, onClose, changed, onSettings }: Fil
   }, [session, memory]);
 
   useEffect(() => { memory.opened = opened; }, [memory, opened]);
+  useEffect(() => {
+    uploads.listed = refresh;
+    return () => { if (uploads.listed === refresh) uploads.listed = undefined; };
+  }, [uploads, refresh]);
   useEffect(() => {
     if (reachable) void refresh();
   }, [refresh, reachable, session.filesRevision, session.localPictureRevision]);
@@ -253,30 +261,9 @@ function FilesPanel({ session, size, onSize, onClose, changed, onSettings }: Fil
     }
   };
 
-  const patch = (id: number, change: Partial<Adding>) => setAdding((a) => a.map((x) => (x.id === id ? { ...x, ...change } : x)));
-
-  const upload = async (row: Adding) => {
-    patch(row.id, { failed: undefined });
-    try {
-      await session.fileWrite(row.name, row.blob);
-    } catch (e) {
-      patch(row.id, { failed: words(e, row.name) });
-      return;
-    }
-    // In the list first, then out of "being added", so the file never seems to vanish.
-    await refresh();
-    setAdding((a) => a.filter((x) => x.id !== row.id));
-    setArrived((s) => new Set(s).add(row.name));
-    setTimeout(() => setArrived((s) => {
-      const next = new Set(s);
-      next.delete(row.name);
-      return next;
-    }), ARRIVED_MS);
-  };
-
   const add = async (list: File[]) => {
     const taken = [...names, ...adding.map((a) => a.name)];
-    const rows: Adding[] = [];
+    const rows: Omit<Adding, 'id'>[] = [];
     const said: string[] = [];
     for (const file of list) {
       const raw = cleanName(file.name || 'picture.png');
@@ -299,13 +286,10 @@ function FilesPanel({ session, size, onSize, onClose, changed, onSettings }: Fil
       const ext = /\.([^.]+)$/.exec(name)![1];
       name = freeName(name.slice(0, -ext.length - 1), ext, taken);
       taken.push(name);
-      rows.push({ id: ++addSeq.current, name, kind, blob });
+      rows.push({ name, kind, blob });
     }
     setNote(said.length ? said.join(' ') : undefined);
-    if (!rows.length) return;
-    // Every file shows at once in "being added"; they go one after the other.
-    setAdding((a) => [...a, ...rows]);
-    for (const row of rows) await upload(row);
+    if (rows.length) await uploads.add(rows);
   };
 
   const rename = async (from: string, typed: string) => {
@@ -474,8 +458,8 @@ function FilesPanel({ session, size, onSize, onClose, changed, onSettings }: Fil
                 </span>
                 {a.failed && (
                   <span className="files-adding-acts">
-                    <button className="quiet" data-act="file-add-retry" disabled={!reachable} onClick={() => void upload(a)}>Try again</button>
-                    <button className="quiet" data-act="file-add-remove" onClick={() => setAdding((x) => x.filter((y) => y.id !== a.id))}>Remove</button>
+                    <button className="quiet" data-act="file-add-retry" disabled={!reachable} onClick={() => void uploads.retry(a.id)}>Try again</button>
+                    <button className="quiet" data-act="file-add-remove" onClick={() => uploads.remove(a.id)}>Remove</button>
                   </span>
                 )}
               </div>
@@ -596,6 +580,8 @@ function Opened({ session, entry, wide, leaving, onWide, onBack, onMoved, onDrop
       if (!alive) return;
       if (kind === 'note') {
         const text = await blob.text();
+        // The note was closed meanwhile: the kept text stays kept, not handed to an editor that is gone.
+        if (!alive) return;
         setState({ text, at: e.at, ...(note && n === 0 ? { kept: unsaved.take(entry.name) } : {}) });
       }
       else {
@@ -780,7 +766,7 @@ function NoteEditor({ session, name, text: fileText, at, kept, wide, leaving, on
     l.timer = null;
     unsaved.failing(name, false);
     if (l.text !== l.saved) unsaved.keep(name, { text: l.text, ...(l.base !== undefined ? { base: l.base } : {}), ...(l.conflict ? { stuck: l.conflict } : {}), ...(l.failed ? { failed: true as const } : {}) });
-  }, [unsaved, name, session]);
+  }, [unsaved, name]);
 
   /** A save failed: red everywhere (the sign, the list, the 📁 icon) until one goes through. */
   const failed = useCallback((yes: boolean) => {
