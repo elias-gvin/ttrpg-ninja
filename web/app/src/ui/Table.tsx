@@ -32,6 +32,8 @@ interface Props {
   id: string;
   joined: JoinResult;
   onLeft: (reason: LeftReason) => void;
+  /** GM only: another device took the table over, and this page has left it. */
+  onMoved?: () => void;
   /** Present on the GM's page. */
   gm?: GmSide;
   /** The GM's page puts its Table / Game settings switch here. */
@@ -83,7 +85,7 @@ export function useSession(session: Session | null): number {
   return useSyncExternalStore(store.subscribe, store.get);
 }
 
-export function Table({ link, id, joined, onLeft, gm, topSlot, visible = true, onFileSettings, onSession, start, lastSeen, startedAt, history, saveLog, board, stopped, onProfile }: Props) {
+export function Table({ link, id, joined, onLeft, onMoved, gm, topSlot, visible = true, onFileSettings, onSession, start, lastSeen, startedAt, history, saveLog, board, stopped, onProfile }: Props) {
   const session = useMemo(
     () => new Session({
       room: link.room, password: joined.password, id, name: joined.name, avatar: joined.avatar,
@@ -127,6 +129,13 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, visible = true, o
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase]);
+
+  useEffect(() => {
+    if (!moved || !onMoved) return;
+    media.release();
+    onMoved();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [moved]);
 
   useEffect(() => {
     if (!open) return;
@@ -330,12 +339,14 @@ export function Table({ link, id, joined, onLeft, gm, topSlot, visible = true, o
   if (room.seatStatus) {
     const busy = room.seatStatus === 'switching';
     return <div className="center"><div className="card narrow" data-seat-status={room.seatStatus}>
-      <h1>{moved ? 'You switched to another device' : 'This seat is already in use'}</h1>
+      <h1>{moved ? 'You switched to another device' : gm ? 'The table is already open on another device' : 'This seat is already in use'}</h1>
       {moved ? <>
         <p>This device has left the table.</p>
         {draftRecovery.current && <label>Unsent draft<textarea readOnly value={draftRecovery.current} /></label>}
       </> : <>
-        <p>{busy ? 'Contacting the other device…' : 'Switching here will disconnect the other device. If it is offline, wait a moment and retry.'}</p>
+        <p>{busy ? 'Contacting the other device…' : gm
+          ? 'Switching here will disconnect the other device and carry on with its session here. Show the board, share the screen and start music again after the switch. If the other device is offline, wait a moment and retry.'
+          : 'Switching here will disconnect the other device. If it is offline, wait a moment and retry.'}</p>
         <div className="row">
           <button className="primary" disabled={busy} onClick={() => void room.switchHere()}>Switch to this device</button>
           <button disabled={busy} onClick={() => void room.retrySeat()}>Retry</button>

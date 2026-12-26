@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { forgetLive, readLive, resumable, STALE_MS, writeLive } from './gmLive';
+import { forgetLive, handedOver, handover, readLive, resumable, STALE_MS, writeLive } from './gmLive';
 
 describe('the remembered GM session', () => {
   const now = 1_800_000_000_000;
@@ -18,6 +18,19 @@ describe('the remembered GM session', () => {
     expect(resumable(idle, now)).toBeNull();
     expect(resumable({ ...idle, aliveAt: now }, now)?.startedAt).toBeNull();
   });
+  it('hands a running session to another device without what belongs to this one', () => {
+    const record = { gameId: 'g', startedAt: now - 3 * STALE_MS, view: 'settings' as const, saveLog: false, board: true as const, music: 'device' as const, sharing: true, aliveAt: now - 5_000 };
+    const state = handover(record)!;
+    // An old session is carried on: the other device was alive a moment ago. The board, share and music start again there.
+    expect(handedOver(state, 'g', now)).toEqual({ gameId: 'g', startedAt: record.startedAt, view: 'table', saveLog: false, preciseLog: false, aliveAt: now });
+    expect(resumable(handedOver(state, 'g', now), now)?.startedAt).toBe(record.startedAt);
+    // Another game, an idle table or damaged text: the new device keeps what it was asked to do.
+    expect(handedOver(state, 'other', now)).toBeNull();
+    expect(handedOver(handover({ ...record, startedAt: null })!, 'g', now)).toBeNull();
+    expect(handedOver('{', 'g', now)).toBeNull();
+    expect(handover(null)).toBeUndefined();
+  });
+
   it('forgets a public board if persisting the hidden state fails', () => {
     const items = new Map<string, string>();
     const storage = { getItem: items.get.bind(items), setItem: vi.fn(items.set.bind(items)), removeItem: items.delete.bind(items) };

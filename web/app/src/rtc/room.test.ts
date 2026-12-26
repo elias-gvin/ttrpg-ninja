@@ -226,7 +226,7 @@ describe('waiting room media', () => {
 });
 
 it('reports a seat conflict on a personal link and lets the user retry without kicking the first device', async () => {
-  const seat = {proof:{id:'p_a', revision:1, keyHash:'', publicKey:'', signature:''}, secret:'test'};
+  const seat = {publicKey:'', secret:'test'};
   const r = new Room({...opts, id:'p_a', seat, waitForSession:false});
   await r.join(stream(), {mic:false,cam:false});
   event('alert', {message:'Stream ID is already in use.'});
@@ -243,7 +243,7 @@ it('reports a seat conflict on a personal link and lets the user retry without k
 it('hands a seat between two rooms using a separate data-only viewer, then publishes on the new device', async () => {
   const player = newPlayer('Ann');
   const game = await prepareAccess({ ...newGame('Test'), players: [player] });
-  const seat = { proof: game.access!.rules[0], secret: game.access!.secrets[player.id] };
+  const seat = { publicKey: game.access!.rules[0].publicKey, secret: game.access!.secrets[player.id] };
   const options = { ...opts, id: player.id, seat, waitForSession: false };
   const phone = new Room(options);
   const pc = new Room(options);
@@ -281,6 +281,46 @@ it('hands a seat between two rooms using a separate data-only viewer, then publi
     mock.sendData.mockImplementation(() => true);
     await pc.leave();
     await phone.leave();
+  }
+});
+
+it('a GM page that takes the table over carries on from what the other device sent, without publishing first', async () => {
+  const game = await prepareAccess({ ...newGame('Test'), players: [] });
+  const seat = { publicKey: game.access!.pin, secret: game.access!.privateKey };
+  const options = { ...opts, id: game.gmId, waitForSession: false };
+  const state = JSON.stringify({ gameId: game.id, startedAt: 1_800_000_000_000 });
+  const desk = new Room({ ...options, seat: { ...seat, handover: () => state } });
+  const onHandover = vi.fn(() => true);
+  const laptop = new Room({ ...options, seat, onHandover });
+  const media = { mic: true, cam: false };
+  const old = mock.events;
+  await desk.join(stream(), media);
+  mock.events = new EventTarget();
+  mock.connections.clear();
+  await laptop.join(stream(), media);
+  event('alert', { message: 'Stream ID is already in use.' });
+  expect(laptop.seatStatus).toBe('occupied');
+  mock.published = null;
+  const viewer = mock.events = new EventTarget();
+  const relay = (target: EventTarget, uuid: string, data: unknown) =>
+    target.dispatchEvent(new CustomEvent('dataReceived', { detail: { uuid, data } }));
+  mock.sendData.mockImplementation((data, to) => {
+    if (to === 'desk') return relay(old, 'viewer', data);
+    if (to === 'viewer') return relay(viewer, 'desk', data);
+    return true;
+  });
+  try {
+    await laptop.switchHere();
+    event('dataChannelOpen', { uuid: 'desk' });
+    await vi.waitFor(() => expect(desk.seatStatus).toBe('moved'));
+    await vi.waitFor(() => expect(onHandover).toHaveBeenCalledExactlyOnceWith(state), { timeout: 3000 });
+    // The caller opens a new table with that session. This room never publishes under the GM's ID.
+    expect(mock.published).toBeNull();
+    expect(laptop.seatStatus).toBe('switching');
+  } finally {
+    mock.sendData.mockImplementation(() => true);
+    await laptop.leave();
+    await desk.leave();
   }
 });
 

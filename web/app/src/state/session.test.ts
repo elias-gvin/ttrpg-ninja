@@ -2400,6 +2400,27 @@ describe('one table across sessions', () => {
     expect(gm.roster.has(game.players[0].id)).toBe(true);
   });
 
+  it('a second device takes a place only with the key of that place: a seat key, or the game key for the GM', async () => {
+    const { seat, host } = await setup();
+    const options = (page: Session) => (page.room as unknown as { opts: {
+      seat?: { publicKey: string; secret: string; handover?: () => string | undefined }; onHandover(state: string): boolean;
+    } }).opts;
+    const access = game.access!;
+    const player = options(seat(0));
+    expect([player.seat?.publicKey, player.seat?.secret, player.seat?.handover])
+      .toEqual([access.rules.find(r => r.id === game.players[0].id)!.publicKey, access.secrets[game.players[0].id], undefined]);
+    const shared = game.guestLinks.find(g => g.id === 'guest')!;
+    expect(options(new Session({ room: game.room, gmId: game.gmId, id: 'g_guest_1', name: 'Guest', key: shared.key, guest: shared.id, pin: access.pin })).seat).toBeUndefined();
+    // The GM's page hands over what the app says it is running, and reports what the other device sent.
+    const taken: string[] = [];
+    const gm = options(new Session({
+      room: game.room, password: game.password, id: game.gmId, name: 'GM',
+      gm: { game: () => game, seen() {}, log() {}, handover: () => 'running', takeOver: state => { taken.push(state); return true; } },
+    }));
+    expect([gm.seat?.publicKey, gm.seat?.secret, gm.seat?.handover?.()]).toEqual([access.pin, access.privateKey, 'running']);
+    expect([gm.onHandover('from the desk'), taken, player.onHandover('x'), options(host()).onHandover('x')]).toEqual([true, ['from the desk'], false, false]);
+  });
+
   it('guest, spectator and recording links greet only a GM page that proves the invitation key', async () => {
     const { host } = await setup();
     const visit = (entry: 'guest' | 'watch' | 'rec', id: string, pinned = true) => {

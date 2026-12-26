@@ -8,7 +8,7 @@ Nothing here is decided by this page. Write the answer under each item. Then mov
 
 | # | Subject | Needs an answer | State |
 | --- | --- | --- | --- |
-| 1 | Seats are checked, the GM was not | A principle, not urgent | Mostly fixed on `fix/review-c906c03` |
+| 1 | Seats are checked, the GM was not | No | Answered on 26 December |
 | 2 | Feature flags are on | Yes | Open |
 | 3 | Who is “the group” | No | Built on `feat/gm-check-shared-links` |
 | 4 | Updates come from the development site | Before the first stable release | Reminder |
@@ -35,7 +35,7 @@ Each recommendation below is the reviewer’s. It is a proposal.
 
 **Discussion, 26 December.** The GM asked what the reviewer would choose, and gave the reason for the checks: they come “not from distrust to people, but from fear that someone outside can join”. That reason gives a clearer rule than A or B: **a link is the way in, and a link can leak. The checks make sure that a leaked or forwarded link cannot be used to take another person’s place, the GM’s included. People who are in are trusted.** This is B with its reason. It also answers item 3, because spectator links are the ones most likely to leak. Not final until the GM confirms the wording.
 
-**Your answer:**
+**Your answer:** B, with a boundary (GM, 26 December 2026). Cheating that needs a changed page or hand-made messages is accepted for now, while the group of friends is small. Security may become a bigger question if more people use the app. Anything that can be done from the normal interface, or by accident, must be fixed and forbidden. The reviewer found no such way for dice or chat by reading the code. Not every control was tried.
 
 ## 2. Feature flags are on
 

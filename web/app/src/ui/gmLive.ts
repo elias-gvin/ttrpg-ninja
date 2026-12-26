@@ -48,6 +48,27 @@ export function readLive(takingOver = false): LiveRecord | null {
   }
 }
 
+/**
+ * What a GM page sends to the device that takes its table over: the running session.
+ * The board, a screen share and music belong to this device and are started again there.
+ */
+export function handover(r: LiveRecord | null): string | undefined {
+  if (!r) return undefined;
+  return JSON.stringify({ gameId: r.gameId, startedAt: r.startedAt, saveLog: r.saveLog !== false, preciseLog: r.preciseLog === true });
+}
+
+/** The session to carry on with after a takeover; null when the other device had none running for this game. */
+export function handedOver(state: string, gameId: string, now: number): LiveRecord | null {
+  try {
+    const r = JSON.parse(state) as LiveRecord | null;
+    if (!r || typeof r !== 'object' || r.gameId !== gameId || typeof r.startedAt !== 'number' || !Number.isFinite(r.startedAt)) return null;
+    // "Alive now": the other device answered a moment ago, whatever its clock says.
+    return { gameId, startedAt: r.startedAt, view: 'table', saveLog: r.saveLog !== false, preciseLog: r.preciseLog === true, aliveAt: now };
+  } catch {
+    return null;
+  }
+}
+
 export function writeLive(r: LiveRecord): void {
   try {
     if (r.startedAt === null) sessionStorage.setItem(IDLE_TAB, r.gameId);

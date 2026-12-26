@@ -5,7 +5,7 @@ import { SeatSwitch } from './seatSwitch';
 
 it('requires the same seat and a fresh challenge on the requesting channel before releasing', async () => {
   const game = await prepareAccess({...newGame('Test'),players:[newPlayer('A'),newPlayer('B')]});
-  const devices = game.access!.rules.map(proof => new SeatSwitch({proof, secret:game.access!.secrets[proof.id]}));
+  const devices = game.access!.rules.map(proof => new SeatSwitch({publicKey:proof.publicKey, secret:game.access!.secrets[proof.id]}));
   const [phone, stranger] = devices;
   const release = vi.fn();
   const send = vi.fn<(d:object, id:string) => boolean>(() => true);
@@ -24,4 +24,35 @@ it('requires the same seat and a fresh challenge on the requesting channel befor
   await submit(proof);
   await submit(proof);
   expect(release).toHaveBeenCalledOnce();
+});
+
+it('hands the GM\'s session over only between two pages that hold the game\'s key', async () => {
+  const game = await prepareAccess({...newGame('Test'),players:[newPlayer('A')]});
+  const other = await prepareAccess({...newGame('Other'),players:[]});
+  const identity = (g: typeof game) => ({publicKey:g.access!.pin, secret:g.access!.privateKey});
+  const state = JSON.stringify({gameId:game.id, startedAt:1_800_000_000_000});
+  const desk = new SeatSwitch({...identity(game), handover:() => state});
+  const laptop = new SeatSwitch(identity(game));
+  const stranger = new SeatSwitch(identity(other));
+  const release = vi.fn();
+  const sent: Record<string, unknown>[] = [];
+  const send = (data: object) => { sent.push(data as Record<string, unknown>); return true; };
+
+  // A page with another game's key gets no release and no state.
+  await desk.receive({move:'request'}, 'x', send, release);
+  await desk.receive(await stranger.confirm(sent.at(-1)), 'x', send, release);
+  expect(release).not.toHaveBeenCalled();
+
+  await desk.receive({move:'request'}, 'laptop', send, release);
+  const nonce = sent.at(-1)!.nonce as string;
+  await desk.receive(await laptop.confirm(sent.at(-1)), 'laptop', send, release);
+  expect(release).toHaveBeenCalledOnce();
+  const released = sent.at(-1)!;
+  expect(released).toMatchObject({move:'released', nonce, state});
+  expect(await laptop.handedOver(released, nonce)).toBe(state);
+  // The state is bound to this exchange and to the game's key.
+  expect(await laptop.handedOver({...released, state:state.replace('1_8', '1_9').replace('18', '19')}, nonce)).toBeUndefined();
+  expect(await laptop.handedOver(released, crypto.randomUUID())).toBeUndefined();
+  expect(await stranger.handedOver(released, nonce)).toBeUndefined();
+  expect(await laptop.handedOver({move:'released', nonce}, nonce)).toBeUndefined();
 });

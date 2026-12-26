@@ -40,6 +40,8 @@ To move a workspace, choose **Leave table** to disconnect the GM, then choose **
 
 The links you have sent keep working on both machines, because the keys behind them are in `game.json`. Do not create the game again on the other machine. A new game has new keys, and every link you sent stops working.
 
-Use one machine at a time. Choose **Leave table** on the first before you open the game on the second. If you add, remove or re-invite people on one machine, take `game.json` back to the other. Whoever has that file can run the game as the GM, so keep it private.
+The table runs on one machine at a time. If it is still open on the first machine, the second says **The table is already open on another device**. Choose **Switch to this device**: the first machine leaves the table and the running session goes on with you. Show the board, share the screen and start music again after the switch. The session log continues in the folder of the machine you switched to.
+
+If you add, remove or re-invite people on one machine, take `game.json` back to the other. Whoever has that file can run the game as the GM, so keep it private.
 
 [Publish a board](board.md) · [Share music](music.md) · [Record a session](recording.md)

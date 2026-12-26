@@ -991,6 +991,28 @@ try {
   assert.equal(await other.$eval(player, el => el.dataset.link), invitation);
   await (await other.waitForSelector('[data-act=start-session]:enabled')).click();
   await other.waitForSelector('.table[data-session=active]');
+  // The table moves between browsers or machines. The room here is local, so the two ends are driven by hand.
+  const running = () => other.evaluate(() => JSON.parse(window.testRoom.opts.seat.handover()));
+  const handedOver = await running();
+  assert.equal(handedOver.gameId, savedGame.id);
+  assert.ok(Number.isFinite(handedOver.startedAt));
+  // This device took over: it carries on with the session the other device was running, on a new connection.
+  const earlier = handedOver.startedAt - 60_000;
+  assert.equal(await other.evaluate(state => {
+    window.replacedRoom = window.testRoom;
+    return window.testRoom.opts.onHandover(state);
+  }, JSON.stringify({ ...handedOver, startedAt: earlier })), true);
+  await other.waitForFunction(() => window.testRoom !== window.replacedRoom);
+  await other.waitForSelector('.table[data-session=active]');
+  assert.equal((await running()).startedAt, earlier);
+  // The GM's ID is in use elsewhere: the page offers the switch in the GM's words.
+  await other.evaluate(() => { window.testRoom.seatStatus = 'occupied'; window.testRoom.onChange(); });
+  assert.match(await (await other.waitForSelector('[data-seat-status=occupied] h1')).evaluate(el => el.innerText), /already open on another device/);
+  // Another device took over from this one: the page leaves the table, says so and forgets the session.
+  await other.evaluate(() => { window.testRoom.seatStatus = 'moved'; window.testRoom.onChange(); });
+  await (await other.waitForSelector('[data-act=moved-ok]')).click();
+  await other.waitForSelector('[data-act=start-session]:enabled');
+  assert.equal(await other.evaluate(() => localStorage.getItem('table.gm.live')), null);
   // A link cut short on the way says so. It does not show the GM's start page.
   const cut = await localPage(features, machine);
   await cut.goto(sharedLinks.find(url => /pin=[\w-]+$/.test(url)).slice(0, -5));
@@ -998,6 +1020,7 @@ try {
   await machine.close();
   assert.deepEqual(errors, []);
   console.log('Shared links carry the GM’s key. The saved game file opens the same game and links on another machine, only from a folder named after it.');
+  console.log('A GM page that takes the table over carries on with the running session. The page that gave it up leaves and says so.');
 
   // A game saved by a newer app is shown, not played or changed. Other games stay usable.
   await page.evaluate(async () => {

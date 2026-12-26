@@ -61,6 +61,10 @@ export interface GmSide {
   /** Something happened that belongs in the session log. */
   log(startedAt: number, event: LogEvent, line: RecordLine): void;
   archive?: RecordLine[];
+  /** The table moves to another device: what that device needs to carry on with the session. */
+  handover?(): string | undefined;
+  /** This device took the table over. True when it carries on from what the other device sent. */
+  takeOver?(state: string): boolean;
   /** Keep a chat picture as a file with the game. */
   saveMedia?(file: string, blob: Blob): Promise<void>;
   /** Read a chat picture back; null when it is not there. */
@@ -179,8 +183,7 @@ export class Session {
   constructor(private readonly opts: SessionOptions) {
     this.boardSaves = new BoardSaves(JSON.stringify([opts.room, opts.id]), text => this.saveBoardFile(text));
     this.room = new Room({ room: opts.room, password: opts.password, id: opts.id, name: opts.name, avatar: opts.avatar, pic: picOf(opts.avatar), watch: opts.watch, want: opts.rec && recWant(opts.rec), receive: opts.receive, sendLimit: opts.sendLimit, saveData: opts.saveData, waitForSession: !!(opts.guest || opts.watch),
-      seat: !opts.gm && opts.proof && opts.seatSecret && opts.proof.id === opts.id
-        ? {proof:opts.proof, secret:opts.seatSecret} : undefined });
+      seat: this.seatIdentity(opts), onHandover: state => opts.gm?.takeOver?.(state) ?? false });
     if (features.musicExtension) this.tracks = new MusicTracks(opts.id, this.members,
       (msg, uuid) => this.room.send(msg, uuid), () => this.emit(), opts.gm ? (output, event) => {
         if (this.musicOn && this.musicStream === output) this.log(event);
@@ -351,6 +354,17 @@ export class Session {
     this.room.send(make<RelayMsg>(this.opts.id, {
       t:'relay',channel:this.relayOffer,ready:this.room.relay.receiving,
     }), this.rosterUuid);
+  }
+
+  /**
+   * The key a second page must prove before this one gives up its place: a player's seat
+   * key, or the GM's key. The GM's page also hands over what it was running.
+   */
+  private seatIdentity(opts: SessionOptions) {
+    const access = opts.gm?.game().access;
+    if (access) return { publicKey: access.pin, secret: access.privateKey, handover: () => opts.gm?.handover?.() };
+    if (opts.gm || !opts.proof || opts.proof.keyHash === null || !opts.seatSecret || opts.proof.id !== opts.id) return undefined;
+    return { publicKey: opts.proof.publicKey, secret: opts.seatSecret };
   }
 
   get isGm(): boolean { return !!this.opts.gm; }

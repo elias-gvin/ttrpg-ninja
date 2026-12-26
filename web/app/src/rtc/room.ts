@@ -77,6 +77,11 @@ export interface RoomOptions {
   /** Guests, spectators and OBS need the roster before they may exchange live media. */
   waitForSession?: boolean;
   seat?: SeatIdentity;
+  /**
+   * The page that gave up this ID sent what it was doing. True when the caller carries
+   * on from that on a new connection; this room then stays out of the way.
+   */
+  onHandover?: (state: string) => boolean;
   /** What to fetch from the others; absent: everything (recording pages, N2). */
   want?: RoomWant;
   receive?: VideoRequest;
@@ -599,7 +604,15 @@ export class Room {
       if (!current()) return;
       if (nonce && data?.move === 'released' && nonce === data.nonce) {
         clearTimeout(this.switchTimer);
-        this.switchTimer = setTimeout(retry, 900);
+        void seat.handedOver(data, nonce).catch(() => undefined).then(state => {
+          if (!current()) return;
+          // Give the other device time to leave before anything publishes under its ID.
+          this.switchTimer = setTimeout(() => {
+            if (!current()) return;
+            if (state !== undefined && this.opts.onHandover?.(state)) this.closeViewer();
+            else retry();
+          }, 900);
+        });
       } else if (!nonce) {
         void seat.confirm(data).then(proof => {
           if (!current() || !proof) return;

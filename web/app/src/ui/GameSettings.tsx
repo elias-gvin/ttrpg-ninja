@@ -1341,7 +1341,7 @@ function MoveGame({ game, store }: { game: Game; store: Store }) {
   };
   return (
     <div className="gs-move" data-section="move">
-      <p>Use one machine at a time: leave the table here before you open the game there. Links you have sent keep working on both.</p>
+      <p>The table runs on one machine at a time. If it is still open here, the other machine offers to switch and this one leaves. Links you have sent keep working on both.</p>
       <div>
         <b>The whole game</b> <span className="dim">· people, links, files, board and log</span>
         <p>Copy this folder from your workspace <span className="mono">{store.folderName}/</span> into <span className="mono">games/</span> of the workspace on the other machine, then reload the page there. Make <span className="mono">games/</span> if the workspace is new.</p>

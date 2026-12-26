@@ -80,7 +80,12 @@ export function signChallenge(secret: string, challenge: string): Promise<string
 }
 
 export async function verifyChallenge(rule: SeatRule, challenge: string, signature: string): Promise<boolean> {
-  return validRule(rule) && rule.keyHash !== null && verify(rule.publicKey, challengeData(challenge), signature);
+  return validRule(rule) && rule.keyHash !== null && verifyHolder(rule.publicKey, challenge, signature);
+}
+
+/** Whoever signed this challenge holds the secret half of the public key. */
+export function verifyHolder(publicKey: string, challenge: string, signature: string): Promise<boolean> {
+  return verify(publicKey, challengeData(challenge), signature);
 }
 
 /** The GM answers one page's fresh nonce with the key that signs the invitations. */

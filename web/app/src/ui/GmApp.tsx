@@ -12,7 +12,7 @@ import { GameSettings } from './GameSettings';
 import { StorageDialog } from './StorageDialog';
 import { JoinScreen, type JoinResult } from './JoinScreen';
 import { Table } from './Table';
-import { claim, forgetLive, readLive, takeOver, writeLive, ALIVE_EVERY_MS, LIVE_KEY, type Hold, type LiveRecord } from './gmLive';
+import { claim, forgetLive, handedOver, handover, readLive, takeOver, writeLive, ALIVE_EVERY_MS, LIVE_KEY, type Hold, type LiveRecord } from './gmLive';
 
 /** Test aids in the address: #gm&store=test (a private in-browser folder), fake=1. */
 function flags() {
@@ -38,8 +38,8 @@ export function GmApp() {
   const [view, setView] = useState<'settings' | 'table'>('settings');
   const [live, setLive] = useState<Live | null>(null);
   const [session, setSession] = useState<Session | null>(null);
-  /** The running session is held by another tab of this browser, or was just taken over by one. */
-  const [blocked, setBlocked] = useState<'other' | 'taken' | null>(null);
+  /** The running session is held by another tab of this browser, was just taken over by one, or moved to another device. */
+  const [blocked, setBlocked] = useState<'other' | 'taken' | 'moved' | null>(null);
   const hold = useRef<Hold | null>(null);
   const gamesRef = useRef<Game[]>([]);
   const pendingLinks = useRef<Game | null>(null);
@@ -177,6 +177,16 @@ export function GmApp() {
       });
     },
     archive: live?.archive,
+    // The table moves between browsers or machines (G27): the device that takes over carries on
+    // with the session this one was running, on a fresh connection, as after a reload.
+    handover: () => handover(readLive(true)),
+    takeOver: (state) => {
+      const was = live && store ? handedOver(state, live.gameId, Date.now()) : null;
+      if (!was || !store) return false;
+      setSession(null);
+      void resume(store, was, 'table');
+      return true;
+    },
     log: (startedAt, _event, line) => {
       if (live && store) store.log(live.gameId, logName(startedAt, !!live.legacyLog && live.startedAt === startedAt), line);
     },
@@ -278,6 +288,17 @@ export function GmApp() {
     );
   }
 
+  if (blocked === 'moved') {
+    return (
+      <Gate
+        title="The table moved to another device"
+        text="You took the table over on another browser or machine, so this page left it. The session goes on there."
+        action="Back to Game settings"
+        act="moved-ok"
+        onAction={() => setBlocked(null)}
+      />
+    );
+  }
   if (blocked) {
     const take = async () => {
       const h = await takeOver();
@@ -373,6 +394,7 @@ export function GmApp() {
               stopped={{ music: live.music, sharing: live.sharing }}
               onProfile={(name, avatar) => void save({ ...liveGame, gmName: name, gmAvatar: avatar })}
               onLeft={tableClosed}
+              onMoved={() => { tableClosed(); setBlocked('moved'); }}
             />
           ) : (
             <div className="with-top">
