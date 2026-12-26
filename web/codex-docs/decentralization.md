@@ -110,6 +110,13 @@ Keep routine success quiet. Make failures visible even with Files closed. A pers
 
 **Direct messages.** Bind the audience to the draft, including attachments. If the recipient leaves, pause sending. Show live GM visibility and later archival visibility separately. Reconciliation must never turn a DM into a public event. Recorder outputs stay distinct from spectators and should receive only the content their view calls for.
 
+**If the trust rule changes.** The trusted-friends rule was [confirmed on 26 December 2026](decisions.md) for a small group, with the note that a larger audience needs a new look. Two shortcuts depend on it and are open to a member with a changed page. Neither is reachable from the normal interface, as far as the code was read.
+
+| Shortcut | Where | What a stricter rule needs |
+| --- | --- | --- |
+| A member’s page calculates its own public roll and sends the result. | `say` in [session.ts](../app/src/state/session.ts), [dice.ts](../app/src/state/dice.ts) | The GM’s page rolls for everyone, as it already does for blind rolls. |
+| Chat sent again as “history” skips the check that the author sent it. The GM’s page logs and relays it. | `hearTableChat` in [session.ts](../app/src/state/session.ts), `peerUpdates` in [chatRouting.ts](../app/src/state/chatRouting.ts) | Accept history only for messages the GM’s page already holds, or signed by the author’s seat key. |
+
 **Roll calculation (proposed).** The [two commands and their audiences](decisions.md) are settled. Under the trusted-friends assumption, the player calculates a public roll once and sends the result. A blind request goes to the GM for calculation so the requester cannot see the outcome. A secret GM roll originates there. A reveal references the original result. If confirmation is lost, show “Result unknown” and reconcile the same request before allowing a retry. A deliberate new roll gets a new identity.
 
 **Reveal synchronization.** Identify each roll by session and roll ID. Send the latest authorized state of that roll on join, reconnect or live update. The GM’s Reveal carries the complete public result and its original reveal time, so it works even if the hidden entry arrives later or never arrives. Merge into one chat entry. Ignore duplicate reveals and never let an older hidden copy replace a revealed result. Keep the original roll time and reveal time distinct for replay. If an unrevealed result is lost, never roll again as a side effect of reconnecting.
