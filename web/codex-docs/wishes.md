@@ -174,7 +174,7 @@ These rows preserve the later conversation, including changes to older wishes. L
 | F02 | Keep | Multiple Markdown notes including character sheets, images, inline PDFs. GM can also keep boards and music. Show type and size caps before import. Existing 3.2 MB player transfer cap was accepted. | [Types](archive/original/DEV-PLAN.md#L832) · [Limits](archive/original/DEV-PLAN.md#L935) |
 | F03 | Keep | Obvious editability, automatic periodic saves, visible progress and prominent failure. Undo, recovery snapshots and export. Git remains user-managed. | [Saving](archive/original/DEV-PLAN.md#L879) · [Files](decisions.md#files) |
 | F04 | Replaced | GM browsing player documents or dropping a file directly into another folder → administrative metadata only and explicit Send a copy. Trust does not require opening others’ work casually. | [Files](decisions.md#files) |
-| F05 | Keep | Anyone with a permanent seat including GM can send independent copies to one or many. Persist offline deliveries on the sending device until both ends overlap. Show pending delivery. | [Delivery](decentralization.md#send-a-copy) |
+| F05 | Keep | Anyone with a permanent seat including GM can send independent copies to one or many. Persist offline deliveries on the sending device until both ends overlap. Show pending delivery. The receiver’s choice to accept or reject is F19. | [Delivery](decentralization.md#send-a-copy) |
 | F06 | Later | Automatically updated shared rules, lore and sheets would help. Independent copies first. No coediting or GM edits to someone else’s original. | [Files](decisions.md#files) |
 | F07 | Replaced | → F17, backup to the GM only. Switched off by F13 on 26 December 2026. Was Keep. The GM stores copies for others by default. Permanent players sync their own files by default. Keep the two switches independent and respect saved choices. Never assume a backup exists. | [Modes](decentralization.md#optional-file-synchronization) |
 | F08 | Replaced | → F17. A phone backs up to the GM like any other device. Switched off by F13 on 26 December 2026. Was Keep. Simple phone sync settings. Sync the player's own files by default, respect available traffic and storage. Target Linux, macOS, Windows, iOS and Android. | [Phone controls](decentralization.md#phone-controls) |
@@ -202,28 +202,29 @@ These rows preserve the later conversation, including changes to older wishes. L
 | F17 | Keep | **Backup to the GM.** A permanent player’s files are copied to the GM, and only to the GM. Players no longer store copies for each other. A player who moves to another machine gets the files back from the GM. | The rules below hold. A player can explain what happens to a deleted file, an edited file and a full store. |
 | F18 | Later | **Parked.** Automatic two-way sync between one player’s devices. It needs deletions to travel between devices, or the second device uploads again what the first one deleted. Restore all (F17) already covers moving to another machine. One active device per seat keeps this manageable later. | Not planned. Reopen only if Restore all proves not enough in play. |
 | F15 | Open | Optional, needs consideration. Let a person name a cloud drive such as Google Drive as the place for their files. Under F17 this matters most for the GM, whose own files have no backup. **To consider.** The app has no backend, so each provider needs its own sign-in and browser access. A desktop sync client that mirrors an ordinary folder may already do this with no code. Two computers writing one workspace, offline play and what the provider can read all need answers. | A written comparison of “choose a folder your cloud client already syncs” against a built-in provider, before any code. |
+| F19 | Keep | A file someone sends you (F05) waits for your answer: **Accept** or **Reject**. Today it is saved into your files by itself. Only Low bandwidth mode asks first, and it has no way to refuse. **Reason.** Your files are yours, they count against your limit, and under F17 they are then backed up to the GM. **Open details.** What the sender is told after a reject, whether an offer expires, and whether “always accept from this person” is wanted. | A sent file appears as an offer with the sender, name and size. Accept saves it. Reject saves nothing and removes the offer. Nothing reaches the files or the backup before Accept. |
 | F16 | Keep | A person whose files live in the browser must be able to export them, all at once. Browser storage disappears with the site data, and a phone cannot choose a folder. | One action in **Files & Storage** saves every file of the seat, with note history, to the device. It works on a phone. The no-backup note (F13) points to it. |
 
 **Rules of F17**
 
-“GM” means the GM decided it on 26 December. “Proposed” means it was suggested in that discussion and not rejected. Confirm the proposed rules before building.
+“GM” means the GM stated the rule on 26 December. “Confirmed” means it was proposed in that discussion and the GM accepted the set with “more or less like that”, so its details may still move.
 
 | # | Rule | Source | Why |
 | --- | --- | --- | --- |
 | 1 | Players back up to the GM only. | GM | One place for copies. No question of which player holds which version. |
 | 2 | Copies are ordinary files in the GM’s game folder. No encryption. | GM | Copies live where the storing person’s files live. The group trusts its members. The GM can open the folder and read everything, and that is accepted. |
 | 3 | The GM sees which players back up and how much space each takes. The app gives the GM no way to open or edit those files. | GM | The GM manages disk space. Trust does not mean reading others’ work casually (F04). |
-| 4 | A file its owner deleted stays at the GM for 30 days, then goes. | GM | A mistake can be undone. Dead files stop filling the store. A renamed file would count as a deleted one and a new one (proposed). |
+| 4 | A file its owner deleted stays at the GM for 30 days, then goes. | GM | A mistake can be undone. Dead files stop filling the store. A renamed file counts as a deleted one and a new one (confirmed). |
 | 5 | On a conflict the person decides, with an option to take the latest version. | GM | The person knows which version matters. |
-| 6 | The choices are Keep mine, Keep the other and Keep both. The newer version is marked, so taking the latest is one click. It is never automatic. | Proposed | Device clocks can be wrong, and a silent “newest wins” loses work. |
+| 6 | The choices are Keep mine, Keep the other and Keep both. The newer version is marked, so taking the latest is one click. It is never automatic. | Confirmed | Device clocks can be wrong, and a silent “newest wins” loses work. |
 | 7 | Everything is configurable. A player can switch backup off. The GM can refuse to store. | GM | Nobody is forced to share files or disk space. |
-| 8 | Copies sit in their own folder beside the GM’s files, one subfolder per seat, clearly marked. | Proposed | The GM does not open them by accident. An agent or a search can be pointed at the GM’s own files only. |
-| 9 | Players are told in one sentence that the GM can read backed-up files. | Proposed | Rule 2 must not be a surprise. |
-| 10 | A new device offers **Restore all my files**. | Proposed | It covers moving between machines without F18. |
-| 11 | Backup runs only while the player and the GM are both at the table. The player sees the date of the last backup. | Proposed | There is no server. The app must not claim a copy it did not confirm. |
-| 12 | A file the GM’s page refuses is skipped and named. It does not stop the files after it. | Proposed | Fault found while reading the old rules. |
+| 8 | Copies sit in their own folder beside the GM’s files, one subfolder per seat, clearly marked. | Confirmed | The GM does not open them by accident. An agent or a search can be pointed at the GM’s own files only. |
+| 9 | Players are told in one sentence that the GM can read backed-up files. | Confirmed | Rule 2 must not be a surprise. |
+| 10 | A new device offers **Restore all my files**. | Confirmed | It covers moving between machines without F18. |
+| 11 | Backup runs only while the player and the GM are both at the table. The player sees the date of the last backup. | Confirmed | There is no server. The app must not claim a copy it did not confirm. |
+| 12 | A file the GM’s page refuses is skipped and named. It does not stop the files after it. | Confirmed | Fault found while reading the old rules. |
 | 13 | The GM’s own files have no backup. The no-backup note stays for the GM. | Fact | Nobody stores copies for the GM. F15 is the answer. |
-| 14 | The limit stays 100 MB and 100 files per seat. | Proposed | It was enough once dead files stop counting. The GM sees the use under rule 3. |
+| 14 | The limit is 100 MB and 100 files per seat by default. The GM can change it. | GM | It is enough once dead files stop counting. The GM sees the use under rule 3 and owns the disk. |
 
 **Considered and dropped**
 
