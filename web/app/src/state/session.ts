@@ -275,7 +275,10 @@ export class Session {
       const congested = () => this.room.budget?.reduced ?? false;
       const send = (id: string, body: BackupBody) => this.sendBackground(id, make<BackupMsg>(opts.id, { t: 'backup', ...body }));
       // Backup to the GM (F17): a permanent player's files go to the GM's game folder, and only there.
-      if (features.backup && this.personal) this.backup = new Backup(JSON.stringify([opts.room, opts.id]), {
+      // A link from before the GM check cannot tell the GM's page from another on its place:
+      // the files would go to whoever sits there. Such a link backs nothing up.
+      this.backupNeedsLink = features.backup && !!this.personal && !this.gmCheck;
+      if (features.backup && this.personal && this.gmCheck) this.backup = new Backup(JSON.stringify([opts.room, opts.id]), {
         gm: () => this.backupGm,
         ready: () => this.filesReachable && !this.personal?.busy,
         savingData: () => this.saveData,
@@ -924,13 +927,15 @@ export class Session {
   readonly copies?: Copies;
   /** A permanent player's page: its files are backed up to the GM. */
   readonly backup?: Backup;
+  /** A permanent player's page whose personal link cannot check the GM: a new link turns the backup on. */
+  readonly backupNeedsLink: boolean = false;
   /** The GM's page: it keeps the players' backups in the game folder. */
   readonly backupHost?: BackupHost;
   /** The GM, while the connection this page proved to be theirs is here. */
   private get backupGm(): string | null {
     const gm = this.opts.gmId;
     const uuid = gm ? this.seatConnection(gm) : undefined;
-    return gm && uuid && (!this.gmCheck || this.gmUuid === uuid) ? gm : null;
+    return gm && uuid && this.gmCheck && this.gmUuid === uuid ? gm : null;
   }
   private openedFiles = false;
   filesRevision = 0;

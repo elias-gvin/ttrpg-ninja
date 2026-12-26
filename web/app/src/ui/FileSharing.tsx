@@ -15,9 +15,11 @@ function message(e: unknown) {
  * Files that no backup holds exist in one place only: the GM's own files, and a player's
  * until the first complete backup. The app says so where the person manages them.
  */
-export function NoBackup({ where = 'on this device', canExport }: { where?: string; canExport?: boolean }) {
+/** `needsLink`: a player whose personal link is from before the GM check. A new link turns the backup on. */
+export function NoBackup({ where = 'on this device', canExport, needsLink }: { where?: string; canExport?: boolean; needsLink?: boolean }) {
   return <p className="banner no-backup" role="note" data-no-backup>
     <strong>Your files are not backed up anywhere.</strong> They exist only {where}. Keep your own copy of anything important{canExport ? ': Export all files saves everything as one file.' : '.'}
+    {needsLink && <span data-backup-needs-link> To back up your files to the GM, ask the GM for a new personal link.</span>}
   </p>;
 }
 
@@ -202,7 +204,8 @@ export function BackupOptions({ session }: { session: Session }) {
   useLayoutEffect(() => session.subscribe(() => update(n => n + 1)), [session]);
   const mine = session.personal;
   const unprotected = mine?.host && !backup?.covers
-    && <NoBackup canExport where={mine.inBrowser ? 'in this browser on this device' : `in the folder ${mine.location} on this device`} />;
+    && <NoBackup canExport needsLink={session.backupNeedsLink}
+      where={mine.inBrowser ? 'in this browser on this device' : `in the folder ${mine.location} on this device`} />;
   if (!backup) return unprotected || null;
   const { conflicts, missing, gone, older, skipped, limit } = backup;
   const on = backup.flags.on;

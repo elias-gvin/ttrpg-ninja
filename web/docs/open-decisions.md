@@ -15,8 +15,8 @@ Nothing here is decided by this page. Write the answer under each item. Then mov
 | 5 | The release flow was never run | Before the first stable release | Reminder |
 | 6 | Storage rules for copies | No | Answered on 26 December |
 | 7 | A game that lost its key | No | Built: a warning in Game settings |
-| 8 | Old copies of other people’s files in players’ browsers | Yes | Open |
-| 9 | Backup on a link that cannot check the GM | Yes, before publishing | Open |
+| 8 | Old copies of other people’s files in players’ browsers | No | Answered on 26 December. Built behind the switch `removeOldCopies`, off until the release after the backup |
+| 9 | Backup on a link that cannot check the GM | No | Answered and built on 26 December |
 
 Each recommendation below is the reviewer’s. It is a proposal.
 
@@ -175,7 +175,7 @@ The plain alternative costs less: back up the game folder, and after a disaster 
 
 **Recommendation.** A, but only after everyone’s own files are safe. A player whose device died may today have their only spare copy in another player’s browser, and only the old app can fetch it. So: publish the backup first, let each player sit down once so the GM’s folder has their files, and delete the old copies in the release after that.
 
-**Your answer:**
+**Your answer:** Do as recommended (GM, 26 December 2026). The removal is [built](../app/src/state/oldCopies.ts) and waits behind the switch `removeOldCopies` in [config.js](../app/public/config.js), which is off. Turn it on in the release after the one that publishes the backup, as the [release guide](hosting.md#production-releases) says.
 
 ## 9. Backup on a link that cannot check the GM
 
@@ -192,4 +192,4 @@ The plain alternative costs less: back up the game folder, and after a disaster 
 
 **Recommendation.** A. It matches the reason for the checks: someone outside must not get in. The cost is one round of new links, which a game needs anyway to get the GM check.
 
-**Your answer:**
+**Your answer:** A (GM, 26 December 2026). Built: a link that cannot check the GM has no backup, and its **Files & Storage** says what to ask the GM for.

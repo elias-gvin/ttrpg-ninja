@@ -24,6 +24,8 @@ Where legacy GM-hosted files are available, open **Import from GM** to bring ove
 
 A permanent player’s files are copied to the GM’s game folder while the player and the GM are both at the table. Nothing else holds a copy: players do not store files for each other, and the GM’s own files are not backed up.
 
+The backup needs a personal link that can check the GM’s page. An older link, made before the app had this check, cannot. It backs nothing up and says: **To back up your files to the GM, ask the GM for a new personal link.** As a GM, copy each player’s personal link again from **Game settings → People** and send it. The old link keeps working for everything else.
+
 **The GM can read these files.** They are ordinary files in the GM’s folder, not encrypted. Keep out anything the GM must not see, or switch the backup off under **Files → File settings → Files & Storage → Backup to the GM**. Switching it off leaves the backup already with the GM as it is.
 
 The same place shows what the backup did:

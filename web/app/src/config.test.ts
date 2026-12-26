@@ -7,7 +7,7 @@ describe('deployment availability', () => {
   it('preserves established paths and only opts into experiments explicitly', () => {
     expect(readFeatures()).toEqual({
       backup: true, browserRecording: false, musicExtension: false, boardAnnotations: false,
-      adaptiveBitrate: false, liveStreamReconfiguration: false, sfu: false,
+      adaptiveBitrate: false, liveStreamReconfiguration: false, sfu: false, removeOldCopies: false,
     });
     expect(readFeatures({ musicExtension: true }).musicExtension).toBe(true);
     expect(readFeatures({ backup: false }).backup).toBe(false);

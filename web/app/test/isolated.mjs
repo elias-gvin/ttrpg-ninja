@@ -407,9 +407,11 @@ try {
       return true;
     };
     window.leaveGM();
+    // With the GM gone, each page checks the other's seat itself, at its next tick.
     ann.room.onTick();
+    bob.room.onTick();
   });
-  await page.waitForFunction(() => bob.copies.offers.length === 1);
+  await page.waitForFunction(() => { ann.room.onTick(); bob.room.onTick(); return bob.copies.offers.length === 1; });
   await page.evaluate(() => { const [offer] = bob.copies.offers; bob.copies.accept(offer.from, offer.id); });
   await page.waitForFunction(() => !!window.deliverAck);
   assert.equal(await page.evaluate(() => ann.copies.pending.length), 1);

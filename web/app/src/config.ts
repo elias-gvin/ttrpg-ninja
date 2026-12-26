@@ -1,7 +1,7 @@
 /** Only this origin's deployment script controls availability. URLs carry preferences. */
 const defaults = {
   backup: true, browserRecording: false, musicExtension: false, boardAnnotations: false,
-  adaptiveBitrate: false, liveStreamReconfiguration: false, sfu: false,
+  adaptiveBitrate: false, liveStreamReconfiguration: false, sfu: false, removeOldCopies: false,
 };
 
 interface Config {

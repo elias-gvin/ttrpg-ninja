@@ -56,6 +56,8 @@ git merge-base --is-ancestor "$tested_sha" origin/develop &&
 3. Pages applies the same path filter on `main`. For a production build it checks the exact checkout against the remote version tags. If the tag lookup fails or the commit has no stable tag, the build fails. A release with no watched changes can advance Git without rebuilding the site.
 4. Check Actions, then run `cf pages deployments list --project-name ttrpg-ninja --env production` and open the stable URL. A green promotion job confirms the Git update only. Confirm the deployed SHA before announcing a site release.
 
+**After the release that publishes backup to the GM.** Let every permanent player sit down once with a new personal link, and check in **Game settings → Files & Storage** that each seat shows a backup. In the release after that, set `removeOldCopies: true` in [config.js](../app/public/config.js). Each browser then deletes the copies of other people’s files that peer sync left in it. This cannot be undone.
+
 If a build fails, the previous successful build stays live. Check Actions and the Pages log. Retry a transient failure at the failed step. For a code fix, repeat the preview and release with a fresh version.
 
 ### Moving from the old test site

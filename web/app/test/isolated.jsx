@@ -235,7 +235,11 @@ window.fileTable = async (game = { ...newGame('Files'), players: [newPlayer('Ann
   window.gmDisk = store.filesOf(game.id);
   window.gmBackups = store.backupsOf(game.id);
   window.gmPage = connect({ id: game.gmId, name: 'GM', start: true, gm: { game: () => game, seen() {}, log() {}, files: gmDisk, backups: gmBackups } });
-  const join = ({ id, name, key }) => connect({ id, name, key, gmId: game.gmId });
+  // A personal link as the GM copies it today: it lets the page check the GM, which the backup needs.
+  const join = player => {
+    const { gm, ...link } = parseLink(new URL(playerLink(location.origin, game, player)).hash);
+    return connect({ ...link, gmId: gm });
+  };
   window.ann = join(game.players[0]);
   window.joinBob = () => { window.bob = join(game.players[1]); };
   return game;

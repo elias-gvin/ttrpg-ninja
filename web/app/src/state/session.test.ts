@@ -2450,6 +2450,11 @@ describe('one table across sessions', () => {
     const a = seat(0);
     const b = seat(1);
     a.personal!.host = new FilesHost(memoryDisk());
+    // A link from before the GM check cannot tell who sits on the GM's place: it backs nothing up, and says what helps.
+    const lee = game.players[2];
+    const old = new Session({ room: game.room, password: game.password, id: lee.id, name: lee.name, gmId: game.gmId, key: lee.key });
+    expect([!!old.personal, old.backup, old.backupNeedsLink]).toEqual([true, undefined, true]);
+    expect([!!a.backup, a.backupNeedsLink]).toEqual([true, false]);
     const Bare = (roomModule as unknown as { Room: new (o: object) => {
       join(): Promise<void>; leave(): Promise<void>; onMessage: (msg: { t: string }) => void;
     } }).Room;

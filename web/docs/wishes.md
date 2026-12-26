@@ -228,6 +228,8 @@ These rows preserve the later conversation, including changes to older wishes. L
 | 14 | The limit is 100 MB and 100 files per seat by default. The GM can change it. | GM | It is enough once dead files stop counting. The GM sees the use under rule 3 and owns the disk. |
 | 15 | The GM’s machine keeps one previous version of each backed-up file, without asking. The player sees it only as one action, **Restore the version from before the last change**. | GM | A bad edit must not destroy the good copy. One version and one button keep the player’s flow free of choices. |
 | 16 | A phone has no backup switch of its own. Backup follows **Low bandwidth mode**: off means it runs by itself, on means it waits for **Back up now**. | GM | Players already know this switch. A browser cannot reliably tell a page that it is on mobile data. |
+| 17 | The backup goes only to a GM page that proved it holds the game’s key. A personal link from before the GM check has no backup and says: “To back up your files to the GM, ask the GM for a new personal link.” | GM | On such a link the files would go to whoever sits on the GM’s place. A leaked old link must not hand a stranger everyone’s files. |
+| 18 | The copies of other people’s files that peer sync left in browsers are deleted, one release after the backup is published. | GM | Rule 1. The delay keeps a player’s only spare copy reachable until the GM’s folder has their files. |
 
 **Known limits of what is built** (26 December 2026, after an independent review)
 
