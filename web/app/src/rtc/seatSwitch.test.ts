@@ -51,7 +51,7 @@ it('hands the GM\'s session over only between two pages that hold the game\'s ke
   expect(released).toMatchObject({move:'released', nonce, state});
   expect(await laptop.handedOver(released, nonce)).toBe(state);
   // The state is bound to this exchange and to the game's key.
-  expect(await laptop.handedOver({...released, state:state.replace('1_8', '1_9').replace('18', '19')}, nonce)).toBeUndefined();
+  expect(await laptop.handedOver({...released, state:state.replace('1800000000000', '1900000000000')}, nonce)).toBeUndefined();
   expect(await laptop.handedOver(released, crypto.randomUUID())).toBeUndefined();
   expect(await stranger.handedOver(released, nonce)).toBeUndefined();
   expect(await laptop.handedOver({move:'released', nonce}, nonce)).toBeUndefined();

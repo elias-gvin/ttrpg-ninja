@@ -998,10 +998,11 @@ try {
   assert.ok(Number.isFinite(handedOver.startedAt));
   // This device took over: it carries on with the session the other device was running, on a new connection.
   const earlier = handedOver.startedAt - 60_000;
-  assert.equal(await other.evaluate(state => {
+  // The session is remembered at once, so a reload before the table is back carries on with it too.
+  assert.deepEqual(await other.evaluate(state => {
     window.replacedRoom = window.testRoom;
-    return window.testRoom.opts.onHandover(state);
-  }, JSON.stringify({ ...handedOver, startedAt: earlier })), true);
+    return [window.testRoom.opts.onHandover(state), JSON.parse(localStorage.getItem('table.gm.live')).startedAt];
+  }, JSON.stringify({ ...handedOver, startedAt: earlier })), [true, earlier]);
   await other.waitForFunction(() => window.testRoom !== window.replacedRoom);
   await other.waitForSelector('.table[data-session=active]');
   assert.equal((await running()).startedAt, earlier);
@@ -1009,7 +1010,11 @@ try {
   await other.evaluate(() => { window.testRoom.seatStatus = 'occupied'; window.testRoom.onChange(); });
   assert.match(await (await other.waitForSelector('[data-seat-status=occupied] h1')).evaluate(el => el.innerText), /already open on another device/);
   // Another device took over from this one: the page leaves the table, says so and forgets the session.
+  // It forgets its table only after it has left the room, so the answer to the other device gets out first.
   await other.evaluate(() => { window.testRoom.seatStatus = 'moved'; window.testRoom.onChange(); });
+  await new Promise(resolve => setTimeout(resolve, 200));
+  assert.equal(await other.$('[data-act=moved-ok]'), null);
+  await other.evaluate(() => { window.testRoom.status = 'left'; window.testRoom.onChange(); });
   await (await other.waitForSelector('[data-act=moved-ok]')).click();
   await other.waitForSelector('[data-act=start-session]:enabled');
   assert.equal(await other.evaluate(() => localStorage.getItem('table.gm.live')), null);

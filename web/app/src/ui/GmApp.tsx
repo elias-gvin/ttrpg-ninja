@@ -45,6 +45,9 @@ export function GmApp() {
   const pendingLinks = useRef<Game | null>(null);
   const [issuing, setIssuing] = useState(false);
   gamesRef.current = games;
+  // The live table as it is now. A takeover changes its session while the game stays the same.
+  const liveRef = useRef(live);
+  liveRef.current = live;
 
   const store = opened?.state === 'open' ? opened.store : null;
 
@@ -176,19 +179,22 @@ export function GmApp() {
         players: game.players.map((p) => (p.id === playerId ? { ...p, name, ...(logged ? { lastSeen: new Date().toISOString() } : {}) } : p)),
       });
     },
-    archive: live?.archive,
+    get archive() { return liveRef.current?.archive; },
     // The table moves between browsers or machines (G27): the device that takes over carries on
     // with the session this one was running, on a fresh connection, as after a reload.
     handover: () => handover(readLive(true)),
     takeOver: (state) => {
       const was = live && store ? handedOver(state, live.gameId, Date.now()) : null;
-      if (!was || !store) return false;
+      if (!was || !store) return null;
+      // Remembered at once: a reload before the table is back carries on with the same session.
+      writeLive(was);
       setSession(null);
       void resume(store, was, 'table');
-      return true;
+      return was.startedAt;
     },
     log: (startedAt, _event, line) => {
-      if (live && store) store.log(live.gameId, logName(startedAt, !!live.legacyLog && live.startedAt === startedAt), line);
+      const now = liveRef.current;
+      if (now && store) store.log(now.gameId, logName(startedAt, !!now.legacyLog && now.startedAt === startedAt), line);
     },
     saveMedia: async (file, blob) => {
       // Throws when nothing was written: the session then keeps the bytes in memory
@@ -292,7 +298,7 @@ export function GmApp() {
     return (
       <Gate
         title="The table moved to another device"
-        text="You took the table over on another browser or machine, so this page left it. The session goes on there."
+        text="You took the table over on another browser or machine, so this page left it. A running session goes on there."
         action="Back to Game settings"
         act="moved-ok"
         onAction={() => setBlocked(null)}
@@ -395,6 +401,7 @@ export function GmApp() {
               onProfile={(name, avatar) => void save({ ...liveGame, gmName: name, gmAvatar: avatar })}
               onLeft={tableClosed}
               onMoved={() => { tableClosed(); setBlocked('moved'); }}
+              onConflict={() => setView('table')}
             />
           ) : (
             <div className="with-top">

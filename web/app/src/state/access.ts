@@ -1,6 +1,7 @@
 // Invitations pin the GM's public key. Only signed public rules may be relayed.
-// The signature domains keep three things apart: room admission policy, a seat's proof
-// of possession and the GM's proof of possession.
+// The signature domains keep apart: room admission policy, a seat's proof of possession
+// and the GM's proof of possession. A device that takes a place over signs in the
+// connection domain, under prefixes of its own (rtc/seatSwitch.ts).
 import type { Game } from './game';
 
 export interface SeatRule {

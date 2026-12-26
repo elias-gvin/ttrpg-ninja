@@ -63,8 +63,11 @@ export interface GmSide {
   archive?: RecordLine[];
   /** The table moves to another device: what that device needs to carry on with the session. */
   handover?(): string | undefined;
-  /** This device took the table over. True when it carries on from what the other device sent. */
-  takeOver?(state: string): boolean;
+  /**
+   * This device took the table over. Answers the start of the session it carries on with,
+   * as the other device sent it, or null when there is none to carry on.
+   */
+  takeOver?(state: string): number | null;
   /** Keep a chat picture as a file with the game. */
   saveMedia?(file: string, blob: Blob): Promise<void>;
   /** Read a chat picture back; null when it is not there. */
@@ -183,7 +186,7 @@ export class Session {
   constructor(private readonly opts: SessionOptions) {
     this.boardSaves = new BoardSaves(JSON.stringify([opts.room, opts.id]), text => this.saveBoardFile(text));
     this.room = new Room({ room: opts.room, password: opts.password, id: opts.id, name: opts.name, avatar: opts.avatar, pic: picOf(opts.avatar), watch: opts.watch, want: opts.rec && recWant(opts.rec), receive: opts.receive, sendLimit: opts.sendLimit, saveData: opts.saveData, waitForSession: !!(opts.guest || opts.watch),
-      seat: this.seatIdentity(opts), onHandover: state => opts.gm?.takeOver?.(state) ?? false });
+      seat: this.seatIdentity(opts), onHandover: state => this.carryOn(state) });
     if (features.musicExtension) this.tracks = new MusicTracks(opts.id, this.members,
       (msg, uuid) => this.room.send(msg, uuid), () => this.emit(), opts.gm ? (output, event) => {
         if (this.musicOn && this.musicStream === output) this.log(event);
@@ -1721,6 +1724,18 @@ export class Session {
       void this.close();
     } else this.syncScreen();
     this.emit();
+  }
+
+  /**
+   * GM: carry on with the session another device handed over. A session started on this
+   * page before that never reached the table, so only its log is closed.
+   */
+  private carryOn(state: string): boolean {
+    const gm = this.opts.gm;
+    const startedAt = gm?.takeOver?.(state) ?? null;
+    if (!gm || startedAt === null) return false;
+    if (this.startedAt !== startedAt) this.log({ type: 'end', game: gm.game().name });
+    return true;
   }
 
   /** End play but keep the GM and permanent seats at the table. */

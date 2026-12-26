@@ -34,6 +34,8 @@ interface Props {
   onLeft: (reason: LeftReason) => void;
   /** GM only: another device took the table over, and this page has left it. */
   onMoved?: () => void;
+  /** GM only: the table is open on another device and waits for the GM's decision. */
+  onConflict?: () => void;
   /** Present on the GM's page. */
   gm?: GmSide;
   /** The GM's page puts its Table / Game settings switch here. */
@@ -85,7 +87,7 @@ export function useSession(session: Session | null): number {
   return useSyncExternalStore(store.subscribe, store.get);
 }
 
-export function Table({ link, id, joined, onLeft, onMoved, gm, topSlot, visible = true, onFileSettings, onSession, start, lastSeen, startedAt, history, saveLog, board, stopped, onProfile }: Props) {
+export function Table({ link, id, joined, onLeft, onMoved, onConflict, gm, topSlot, visible = true, onFileSettings, onSession, start, lastSeen, startedAt, history, saveLog, board, stopped, onProfile }: Props) {
   const session = useMemo(
     () => new Session({
       room: link.room, password: joined.password, id, name: joined.name, avatar: joined.avatar,
@@ -130,12 +132,19 @@ export function Table({ link, id, joined, onLeft, onMoved, gm, topSlot, visible 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase]);
 
+  // The answer to the device that took this place must be out before this page forgets its table.
+  const gone = moved && room.status === 'left';
   useEffect(() => {
-    if (!moved || !onMoved) return;
-    media.release();
-    onMoved();
+    if (gone) onMoved?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [moved]);
+  }, [gone]);
+
+  // A place taken by another device waits for a decision: it must not sit behind another view.
+  const conflict = !!room.seatStatus && !moved;
+  useEffect(() => {
+    if (conflict && !visible) onConflict?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [conflict, visible]);
 
   useEffect(() => {
     if (!open) return;
@@ -345,7 +354,7 @@ export function Table({ link, id, joined, onLeft, onMoved, gm, topSlot, visible 
         {draftRecovery.current && <label>Unsent draft<textarea readOnly value={draftRecovery.current} /></label>}
       </> : <>
         <p>{busy ? 'Contacting the other device…' : gm
-          ? 'Switching here will disconnect the other device and carry on with its session here. Show the board, share the screen and start music again after the switch. If the other device is offline, wait a moment and retry.'
+          ? 'Switching here disconnects the other device and carries on with its running session. The chat so far, the board and the files come from the game folder on this machine. Show the board, share the screen and start music again after the switch. If the other device does not answer, the table opens here without its session, and that session ends for the players.'
           : 'Switching here will disconnect the other device. If it is offline, wait a moment and retry.'}</p>
         <div className="row">
           <button className="primary" disabled={busy} onClick={() => void room.switchHere()}>Switch to this device</button>

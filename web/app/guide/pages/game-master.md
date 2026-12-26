@@ -33,15 +33,19 @@ To move a workspace, choose **Leave table** to disconnect the GM, then choose **
 
 ## Move a game to another machine
 
-**Game settings → Game → Move to another machine…** shows both ways and the exact folder name. The app does not move anything by itself. The other machine needs a Chromium-based browser with a workspace folder.
+**Game settings → Game → Move to another machine…** shows both ways and the exact folder name. The app copies no files between machines by itself. The other machine needs a Chromium-based browser with a workspace folder.
 
 - **The whole game.** Copy the folder `games/<game id>/` from your workspace into `games/` of the workspace on the other machine, then reload the page there. This brings people, links, files, the board and logs.
 - **Only the GM's access.** Choose **Save game.json**. On the other machine put the file into the workspace as `games/<game id>/game.json` and reload the page. The folder must have exactly the game's ID as its name. **Game settings** tells you if it does not. This brings people and links. Files, the board and logs stay behind.
 
 The links you have sent keep working on both machines, because the keys behind them are in `game.json`. Do not create the game again on the other machine. A new game has new keys, and every link you sent stops working.
 
-The table runs on one machine at a time. If it is still open on the first machine, the second says **The table is already open on another device**. Choose **Switch to this device**: the first machine leaves the table and the running session goes on with you. Show the board, share the screen and start music again after the switch. The session log continues in the folder of the machine you switched to.
+The table runs on one machine at a time. If it is still open on the first machine, the second says **The table is already open on another device**. Choose **Switch to this device**: the first machine leaves the table and the running session goes on with you. The players stay in it. Your chat so far, the board and the files come from the game folder on the machine you switched to, so a folder that was not copied starts empty. Show the board, share the screen and start music again after the switch. The session log continues in that folder.
+
+The switch needs an answer from the first machine. If it is off or has no connection, the table opens on the second machine without the running session, and that session ends for the players. Start a new one.
 
 If you add, remove or re-invite people on one machine, take `game.json` back to the other. Whoever has that file can run the game as the GM, so keep it private.
+
+If **Game settings** says **This game has a new key**, the file `game.json` had lost its key and the app made a new one. Links you sent before may not accept your page as the GM. Copy every link again and send it out, also to OBS, then choose **I have sent new links**.
 
 [Publish a board](board.md) · [Share music](music.md) · [Record a session](recording.md)

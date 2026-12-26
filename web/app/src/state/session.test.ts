@@ -2453,12 +2453,24 @@ describe('one table across sessions', () => {
     expect(options(new Session({ room: game.room, gmId: game.gmId, id: 'g_guest_1', name: 'Guest', key: shared.key, guest: shared.id, pin: access.pin })).seat).toBeUndefined();
     // The GM's page hands over what the app says it is running, and reports what the other device sent.
     const taken: string[] = [];
-    const gm = options(new Session({
-      room: game.room, password: game.password, id: game.gmId, name: 'GM',
-      gm: { game: () => game, seen() {}, log() {}, handover: () => 'running', takeOver: state => { taken.push(state); return true; } },
+    const lines: string[] = [];
+    const page = (start: boolean, startedAt?: number) => options(new Session({
+      room: game.room, password: game.password, id: game.gmId, name: 'GM', start, startedAt,
+      gm: {
+        game: () => game, seen() {}, log: (_at, event) => { lines.push(event.type); }, handover: () => 'running',
+        takeOver: state => { taken.push(state); return state === 'nothing' ? null : 1_800_000_000_000; },
+      },
     }));
+    const gm = page(false);
     expect([gm.seat?.publicKey, gm.seat?.secret, gm.seat?.handover?.()]).toEqual([access.pin, access.privateKey, 'running']);
-    expect([gm.onHandover('from the desk'), taken, player.onHandover('x'), options(host()).onHandover('x')]).toEqual([true, ['from the desk'], false, false]);
+    expect([gm.onHandover('from the desk'), gm.onHandover('nothing'), taken, player.onHandover('x'), options(host()).onHandover('x')])
+      .toEqual([true, false, ['from the desk', 'nothing'], false, false]);
+    expect(lines).toEqual([]);
+    // A session started on this page before the switch never reached the table: its log is closed, not left open.
+    expect([page(true).onHandover('from the desk'), lines]).toEqual([true, ['start', 'end']]);
+    // The page already ran the same session (a record of it was here): nothing to close.
+    lines.length = 0;
+    expect([page(false, 1_800_000_000_000).onHandover('from the desk'), lines]).toEqual([true, ['resume']]);
   });
 
   it('guest, spectator and recording links greet only a GM page that proves the invitation key', async () => {
