@@ -114,8 +114,8 @@ Keep routine success quiet. Make failures visible even with Files closed. A pers
 
 | Shortcut | Where | What a stricter rule needs |
 | --- | --- | --- |
-| A member’s page calculates its own public roll and sends the result. | `say` in [session.ts](../app/src/state/session.ts), [dice.ts](../app/src/state/dice.ts) | The GM’s page rolls for everyone, as it already does for blind rolls. |
-| Chat sent again as “history” skips the check that the author sent it. The GM’s page logs and relays it. | `hearTableChat` in [session.ts](../app/src/state/session.ts), `peerUpdates` in [chatRouting.ts](../app/src/state/chatRouting.ts) | Accept history only for messages the GM’s page already holds, or signed by the author’s seat key. |
+| While the GM is away, a member’s page calculates its own roll and sends the result. With the GM at the table, the GM’s page rolls. | `sayAtTable` in [session.ts](../app/src/state/session.ts), [dice.ts](../app/src/state/dice.ts) | No rolls without the GM, or a result that the others can check, such as a commit-and-reveal exchange. |
+| Chat sent again as “history” skips the check that the author sent it. It can carry any text or roll result. The GM’s page logs and relays it. | `hearTableChat` in [session.ts](../app/src/state/session.ts), `peerUpdates` in [chatRouting.ts](../app/src/state/chatRouting.ts) | Accept history only for messages the GM’s page already holds, or signed by the author’s seat key. |
 
 **Roll calculation (proposed).** The [two commands and their audiences](decisions.md) are settled. Under the trusted-friends assumption, the player calculates a public roll once and sends the result. A blind request goes to the GM for calculation so the requester cannot see the outcome. A secret GM roll originates there. A reveal references the original result. If confirmation is lost, show “Result unknown” and reconcile the same request before allowing a retry. A deliberate new roll gets a new identity.
 
