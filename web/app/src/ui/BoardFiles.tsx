@@ -1,6 +1,6 @@
+import { cleanName, errorText, freeName, kindOf, limitFor, FileProblem } from '../state/files';
 import { useEffect, useRef, useState } from 'react';
-import { cleanName, errorText, freeName, kindOf, limitFor } from '../state/files';
-import { FileProblem, type Session } from '../state/session';
+import type { Session } from '../state/session';
 import { download } from './download';
 
 export type BoardAction = 'open' | 'save';
@@ -21,7 +21,7 @@ export function BoardFiles({ session, mode, snapshot, close }: {
     const dialog = box.current!;
     dialog.showModal();
     let active = true;
-    void session.workspace.fileList().then(files => {
+    void session.files.workspace.fileList().then(files => {
       if (active) list(files.map(f => f.name).filter(n => kindOf(n) === 'board'));
     }, () => { if (active) fail('Could not read the game folder. Check access.'); });
     return () => { active = false; dialog.close(); };
@@ -46,7 +46,7 @@ export function BoardFiles({ session, mode, snapshot, close }: {
       if (saving) {
         const blob = snapshot();
         if (external) download(blob, filename);
-        else await session.workspace.fileWrite(filename, blob);
+        else await session.files.workspace.fileWrite(filename, blob);
       } else if (source) {
         if (typeof source === 'string') await session.openOnBoard(source);
         else {

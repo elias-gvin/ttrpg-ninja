@@ -1,7 +1,7 @@
+import { errorText, FileProblem } from '../state/files';
 import { useLayoutEffect, useRef, useState } from 'react';
-import { errorText } from '../state/files';
 import { sizeText } from '../state/chat';
-import { FileProblem, type Session } from '../state/session';
+import type { Session } from '../state/session';
 import type { PersonalFiles } from '../state/personalFiles';
 import type { StorageChange } from '../state/storageCopy';
 import type { Backup } from '../state/backup';
@@ -13,10 +13,10 @@ function message(e: unknown) {
 }
 
 function BackupChoice({ session }: { session: Session }) {
-  const { backup, personal } = session;
+  const { backup, personal } = session.files;
   if (!backup) return <p className="banner no-backup" role="note" data-no-backup>
     No automatic GM backup. Your files stay {personal?.host && personal.inBrowser ? 'in this browser on this device' : 'on this device'}.
-    {session.backupNeedsLink && <span data-backup-needs-link> To back up your files, ask the GM for a new personal link.</span>}
+    {session.files.backupNeedsLink && <span data-backup-needs-link> To back up your files, ask the GM for a new personal link.</span>}
   </p>;
   return <div data-backup-told>
     <label><input type="checkbox" data-act="backup-on" checked={backup.flags.on} onChange={e => backup.set(e.target.checked)} /> Back up my files to the GM</label>
@@ -39,7 +39,7 @@ export function LocationChoice({ storage, session, done }: { storage: PersonalFi
       <b>{storage.host ? 'Change file location' : 'Where should your files live?'}</b>
       {storage.host && <span>Choose a location, then decide whether to copy your files.</span>}
       {storage.host
-        ? session.backup?.flags.on && <small>The GM can read files backed up from the new location. To turn backup off, cancel and use File settings.</small>
+        ? session.files.backup?.flags.on && <small>The GM can read files backed up from the new location. To turn backup off, cancel and use File settings.</small>
         : <BackupChoice session={session} />}
       {storage.needsPermission && <button className="primary" disabled={storage.busy} onClick={() => void choose('reconnect')}>Reconnect folder · {storage.location}</button>}
       <button className={storage.canPick && !storage.needsPermission ? 'primary' : ''} data-act="files-folder"
@@ -50,7 +50,7 @@ export function LocationChoice({ storage, session, done }: { storage: PersonalFi
       <button className={storage.canPick ? '' : 'primary'} data-act="files-browser" disabled={storage.busy || storage.inBrowser}
         onClick={() => void choose('browser')}>{storage.inBrowser ? 'Using browser storage' : 'Use this browser'}</button>
       <span className="small dim">Clearing site data can erase browser files and pending copies. Download important files for safekeeping.</span>
-      {!storage.host && session.backup && <span className="small">On a new device? Choose a location first, then use Recover files to check for GM backups.</span>}
+      {!storage.host && session.files.backup && <span className="small">On a new device? Choose a location first, then use Recover files to check for GM backups.</span>}
       {storage.error && <div className="bad-text" role="alert">{storage.error}</div>}
       {storage.host && <button className="quiet" disabled={storage.busy} onClick={() => done(false)}>Cancel</button>}
       {change && <StorageDialog change={change} current={storage.location} cancel={() => setChange(undefined)} done={() => done(true)} />}
@@ -97,7 +97,7 @@ export function SendCopy({ session, name, close }: { session: Session; name: str
 
 export function Outbox({ session }: { session: Session }) {
   const [error, fail] = useState('');
-  const copies = session.copies;
+  const copies = session.files.copies;
   if (!copies) return null;
   const people = session.copyRecipients();
   return (
@@ -106,7 +106,7 @@ export function Outbox({ session }: { session: Session }) {
       {copies.offers.map(c => <div key={c.id} className="file-options copy-offer" data-copy-offer={c.name}>
         <span><b>{people.find(p => p.id === c.from)?.name ?? 'Someone at the table'}</b> sent you {c.name} · {sizeText(c.bytes)}</span>
         <small>You’ll get your own copy. Existing files stay as they are.
-          {session.backup?.flags.on && ' Your GM backup is on. The GM can read backed-up copies.'}</small>
+          {session.files.backup?.flags.on && ' Your GM backup is on. The GM can read backed-up copies.'}</small>
         <div>
           <button className="primary" data-act="copy-accept" disabled={c.away}
             title={c.away ? 'The sender left the table. The file is offered again when they are back.' : undefined}
@@ -155,7 +155,7 @@ function RestoreMissing({ backup }: { backup: Backup }) {
 
 /** Actions worth showing next to the file list as soon as the GM answers. */
 export function BackupNotice({ session, onSettings }: { session: Session; onSettings: () => void }) {
-  const backup = session.backup;
+  const backup = session.files.backup;
   if (!backup) return null;
   const { missing, conflicts } = backup;
   return <>
@@ -174,7 +174,7 @@ export function BackupNotice({ session, onSettings }: { session: Session; onSett
 }
 
 export function BackupOptions({ session }: { session: Session }) {
-  const backup = session.backup;
+  const backup = session.files.backup;
   if (!backup) return <BackupChoice session={session} />;
   const { conflicts, missing, gone, older, skipped, limit, busy } = backup;
   const on = backup.flags.on;

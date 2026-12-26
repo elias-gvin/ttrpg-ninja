@@ -81,7 +81,7 @@ export function useSession(session: Session | null): number {
 }
 
 export function UnsentWork({ draft, session }: { draft: DraftRecovery | null; session: Session }) {
-  const unsaved = session.workspace.unsaved;
+  const unsaved = session.files.workspace.unsaved;
   const count = useSyncExternalStore(useCallback(fn => unsaved.subscribe(fn), [unsaved]), () => unsaved.notes.size);
   const { text, comment, pasted } = draft ?? {};
   if (!text && !comment && !pasted && !count) return null;
@@ -209,7 +209,7 @@ export function Table({ link, id, joined, onLeft, onMoved, onConflict, gmDraft, 
     if (showing && !wasShowing.current) setFilesWide(false);
     wasShowing.current = showing;
   }, [showing]);
-  const keepFiles = session.hasFiles;
+  const keepFiles = session.files.available;
   const filesOpen = panel === 'files' && keepFiles;
   const wideFiles = filesOpen && filesWide && !phone;
   // One element holds the files, moved between the middle and the side panel, so a size
@@ -227,15 +227,15 @@ export function Table({ link, id, joined, onLeft, onMoved, onConflict, gmDraft, 
     savePrefs({ filesSize: s });
   };
   // A note whose save failed: a red dot on the 📁 icon, seen even with the files closed (the GM: failures louder).
-  const { unsaved, uploads, rejected, historyWarning } = session.workspace;
+  const { unsaved, uploads, rejected, historyWarning } = session.files.workspace;
   const [seenCopies, seen] = useState(0);
-  useEffect(() => { if (filesOpen) seen(session.workspace.incoming); }, [filesOpen, session.workspace.incoming]);
+  useEffect(() => { if (filesOpen) seen(session.files.workspace.incoming); }, [filesOpen, session.files.workspace.incoming]);
   const filesAlert = unsaved.anyTroubled ? 'A note is NOT saved' : uploads.anyFailed || rejected ? 'A file was NOT added'
-    : session.personal?.error || session.copies?.error || session.backup?.error || historyWarning;
-  const filesHint = filesAlert || (session.waitingForStorage && !session.filesReachable ? 'Choose storage to receive a file'
-    : session.copies?.offers.length ? 'Someone sent you a file' : session.copies?.declined.length ? 'A file you sent was rejected'
-    : session.backup?.conflicts.length ? 'A file differs from your backup' : session.backup?.missing.length ? 'Your backup has files that are not here'
-    : seenCopies < session.workspace.incoming ? 'New file received' : '');
+    : session.files.personal?.error || session.files.copies?.error || session.files.backup?.error || historyWarning;
+  const filesHint = filesAlert || (session.files.waitingForStorage ? 'Choose storage to receive a file'
+    : session.files.copies?.offers.length ? 'Someone sent you a file' : session.files.copies?.declined.length ? 'A file you sent was rejected'
+    : session.files.backup?.conflicts.length ? 'A file differs from your backup' : session.files.backup?.missing.length ? 'Your backup has files that are not here'
+    : seenCopies < session.files.workspace.incoming ? 'New file received' : '');
   const filesLabel = (filesOpen ? 'Hide the files' : 'Files and notes') + (filesHint ? ' · ' + filesHint : '');
 
   // One panel at a time; clicking the lit icon closes it (UI.md §2c).
@@ -368,7 +368,7 @@ export function Table({ link, id, joined, onLeft, onMoved, onConflict, gmDraft, 
           <p className="warn">This computer uses its own campaign folder. If you brought only game.json, your files, player backups, board and logs stayed behind.</p>
         </> : <>
           <p>Your other device will leave the table. Your files and pending sends stay there.</p>
-          {session.backup && <p>Open Files here to restore available GM backups.</p>}
+          {session.files.backup && <p>Open Files here to restore available GM backups.</p>}
         </>}
         <div className="form">
           <button className="primary" disabled={busy} onClick={() => void room.switchHere()}>{gm ? 'Continue hosting here' : 'Continue here'}</button>
@@ -568,7 +568,7 @@ export function Table({ link, id, joined, onLeft, onMoved, onConflict, gmDraft, 
         <Settings
           bandwidth={bandwidth && <LowBandwidth action="settings-data" {...bandwidth} />}
           media={<MediaSettings session={session} watch={watch} />}
-          files={session.personal ? <PlayerFileSettings session={session} expanded={showStorage} /> : null}
+          files={session.files.personal ? <PlayerFileSettings session={session} expanded={showStorage} /> : null}
           watch={watch}
           isGm={session.isGm}
           name={session.selfName}

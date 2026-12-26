@@ -1,15 +1,15 @@
+import { kindOf, errorText, type FileEntry, FileProblem } from '../state/files';
 import { useEffect, useRef, useState } from 'react';
-import { kindOf, errorText, type FileEntry } from '../state/files';
-import { FileProblem, type Session } from '../state/session';
+import type { TableFiles } from '../state/tableFiles';
 import { CameraPicture } from '../state/cameraPicture';
 import { FilesIcon } from './icons';
 
-export type CameraFiles = Pick<Session, 'backup' | 'localFileScope' | 'filesReachable' | 'workspace'>;
+export type CameraFiles = Pick<TableFiles, 'backup' | 'scope' | 'reachable' | 'workspace'>;
 
 export const pictureError = (reason: unknown) => reason instanceof FileProblem
   ? errorText(reason.code) : reason instanceof Error ? reason.message : 'Could not open this picture.';
 
-const recentKey = (files: CameraFiles) => 'table.camera.recent.' + files.localFileScope;
+const recentKey = (files: CameraFiles) => 'table.camera.recent.' + files.scope;
 function recent(files: CameraFiles): string[] {
   try {
     const list = JSON.parse(localStorage.getItem(recentKey(files)) ?? '[]');
@@ -67,7 +67,7 @@ export function CameraPictures({ files, selection, select, upload }: {
   const [text, search] = useState('');
   const [page, go] = useState(0);
   const searchBox = useRef<HTMLInputElement>(null);
-  const ready = files?.filesReachable;
+  const ready = files?.reachable;
   useEffect(() => {
     let closed = false;
     fail('');

@@ -1,16 +1,16 @@
 // The GM uses the workspace. Each permanent player has a separate local folder.
+import { cleanName, errorText, extsFor, allowed, kindOf, limitsLine, MAX_SHARED_BYTES, sameName, typeOf, type FileEntry, type FileError, type FileKind, fileMessage as words } from '../state/files';
 import { BackupNotice, BackupOptions, LocationChoice, Outbox, SendCopy } from './FileSharing';
 import type { NoteVersion } from '../state/noteVersions';
 import { prepareFilePicture } from './filePicture';
 import { download } from './download';
-import { Fragment, useCallback, useDeferredValue, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { cleanName, errorText, extsFor, allowed, kindOf, limitsLine, MAX_SHARED_BYTES, sameName, typeOf, type FileEntry, type FileError, type FileKind } from '../state/files';
+import { Fragment, useSyncExternalStore, useDeferredValue, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { sizeText } from '../state/chat';
-import { fileMessage as words, type FileWorkspace } from '../state/fileWorkspace';
+import type { FileWorkspace } from '../state/fileWorkspace';
 import type { Adding } from '../state/addingFiles';
 import { caretAfter, TextHistory } from '../state/history';
-import { FileProblem, type Session } from '../state/session';
-import { passing, RETRY_MS, saveDelay, type Unsaved } from '../state/unsaved';
+import type { Session } from '../state/session';
+import type { NoteDraft } from '../state/unsaved';
 import { MAX_FORMATTED, parseMarkdown, type Block, type Inline } from './markdown';
 import { usePanelWidth } from './Panel';
 
@@ -28,7 +28,6 @@ const GROUPS: { title: string; kinds: FileKind[] }[] = [
   { title: 'Music', kinds: ['music'] },
 ];
 
-const codeOf = (e: unknown) => (e instanceof FileProblem ? e.code : undefined);
 const hhmm = (t: number) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
 /** Opens the browser's file dialog for files of these extensions; [] when the person closes it. */
@@ -57,16 +56,16 @@ interface FilesProps {
 function useWorkspace(session: Session) {
   const [, update] = useState(0);
   useLayoutEffect(() => session.subscribe(() => update(n => n + 1)), [session]);
-  return session.workspace;
+  return session.files.workspace;
 }
 
 export function PlayerFileSettings({ session, expanded }: { session: Session; expanded: boolean }) {
-  const workspace = useWorkspace(session);
-  const storage = session.personal;
+  useWorkspace(session);
+  const storage = session.files.personal;
   const [change, setChange] = useState(false);
   const [error, fail] = useState('');
   if (!storage) return null;
-  const blocked = workspace.storageBlocked || (session.backup?.busy ? 'Wait for recovery to finish.' : '');
+  const blocked = session.files.storageBlocked;
   return <details className="file-options storage-options" data-set="files" open={expanded}>
     <summary>Files &amp; Storage</summary>
     <div className="storage-location">
@@ -99,7 +98,7 @@ export function Files(props: FilesProps) {
 }
 
 function FilesPanel({ session, size, onSize, onClose, onSettings }: FilesProps) {
-  const { workspace } = session;
+  const { workspace } = session.files;
   const { unsaved, uploads, files, more, opened, rejected, historyWarning, lastCopy } = workspace;
   const adding = uploads.rows;
   const arrived = uploads.arrived;
@@ -118,21 +117,18 @@ function FilesPanel({ session, size, onSize, onClose, onSettings }: FilesProps) 
   const [dropping, setDropping] = useState(false);
   /** Leaving the open note now would leave text not saved for a reason only the person can settle: what to do if they leave anyway. */
   const [asking, setAsking] = useState<{ why: FileError; name: string; then: () => void } | null>(null);
-  /** The open note's editor says here whether leaving it now would leave its text unsaved, and why. */
-  const leaving = useRef<() => FileError | null>(() => null);
-  const reachable = session.filesReachable;
-  const storageBlocked = workspace.storageBlocked || (opened ? 'Close the file to change storage.'
-    : busy ? 'Finish saving files to change storage.' : '');
+  const reachable = session.files.reachable;
+  const storageBlocked = session.files.storageBlocked || (opened ? 'Close the file to change storage.' : busy ? 'Finish saving files to change storage.' : '');
   /** What was last typed in a rename box, shown again after a clash. */
   const renameTyped = useRef<string | null>(null);
 
   useEffect(() => {
-    if (reachable && !session.personal?.busy) void workspace.refresh();
-  }, [workspace, reachable, session.personal?.busy, workspace.incoming, workspace.pictures]);
+    if (reachable && !session.files.personal?.busy) void workspace.refresh();
+  }, [workspace, reachable, session.files.personal?.busy, workspace.incoming, workspace.pictures]);
 
   /** Leave the open note (to close it or open another), asking first when its text would stay unsaved. */
   const leave = (then: () => void) => {
-    const why = opened ? leaving.current() : null;
+    const why = opened && unsaved.notes.get(opened.name)?.conflict;
     if (why && opened) setAsking({ why, name: opened.name, then });
     else then();
   };
@@ -210,7 +206,7 @@ function FilesPanel({ session, size, onSize, onClose, onSettings }: FilesProps) 
       );
     }
     const kept = unsaved.notes.has(f.name);
-    const bad = unsaved.troubled(f.name);
+    const bad = unsaved.notes.get(f.name)?.failed;
     const boardLocked = kind === 'board' && session.startedAt === null;
     const sub = boardLocked ? 'Start a session to show the board' : kind === 'board' ? (isGm ? 'open on the board' : sizeText(f.bytes)) : kind === 'music' ? 'plays in your own player' : sizeText(f.bytes);
     return (
@@ -274,7 +270,7 @@ function FilesPanel({ session, size, onSize, onClose, onSettings }: FilesProps) 
             <button className="quiet bad" data-act="file-delete-ok" onClick={() => { setDeleting(null); void run(() => workspace.fileDelete(f.name), f.name); }}>Remove from this device</button>{' '}
             <button className="quiet" onClick={() => setDeleting(null)}>Keep</button>
             <div className="small dim">The file moves to “removed-files”. Other devices keep their copies.
-              {session.backup?.canUpload && ' The next backup can move the GM’s copy to Deleted files for up to 30 days. Another device can back it up again.'}</div>
+              {session.files.backup?.canUpload && ' The next backup can move the GM’s copy to Deleted files for up to 30 days. Another device can back it up again.'}</div>
           </div>
         )}
         {!boardLocked && boarding === f.name && (
@@ -289,16 +285,16 @@ function FilesPanel({ session, size, onSize, onClose, onSettings }: FilesProps) 
     );
   };
 
-  const backup = session.backup;
+  const backup = session.files.backup;
 
   /** The list: who owns it, what can be done with it, then the files in groups. In the side size it gives way to an open file. */
   const listPart = (wide || !opened) && (
     <div className="files-col">
-      {session.personal && (
+      {session.files.personal && (
         <div className="files-own" data-files-own>
           <button type="button" className="quiet" disabled={!!storageBlocked || !onSettings} onClick={onSettings}
             title={storageBlocked || 'File location, backup and recovery'}>
-            <span>{session.personal.location}{files && ` · ${files.length + more} ${files.length + more === 1 ? 'file' : 'files'}`}</span>
+            <span>{session.files.personal.location}{files && ` · ${files.length + more} ${files.length + more === 1 ? 'file' : 'files'}`}</span>
             {backup && <span role="status" data-backup-line>{backup.summary}</span>}
             {onSettings && <strong>{backup ? 'Recover files' : 'File settings'} ›</strong>}
           </button>
@@ -352,7 +348,7 @@ function FilesPanel({ session, size, onSize, onClose, onSettings }: FilesProps) 
         {files === null && reachable && !note && !workspace.listError && <div className="empty-line chat-empty">Loading…</div>}
         {[...unsaved.notes].map(([name, draft]) => !files?.some(f => f.name === name) &&
           <button key={name} className="quiet" data-recover-note={name}
-            onClick={() => open({ name, at: draft.base ?? 0, bytes: new Blob([draft.text]).size })}>
+            onClick={() => open({ name, at: draft.snapshot().base, bytes: new Blob([draft.text]).size })}>
             Reopen unsaved edits to {name}
           </button>)}
         {files?.length === 0 && !unsaved.notes.size && (
@@ -380,7 +376,6 @@ function FilesPanel({ session, size, onSize, onClose, onSettings }: FilesProps) 
       workspace={workspace}
       entry={opened}
       wide={wide}
-      leaving={leaving}
       onWide={onSize && !wide ? () => onSize('wide') : undefined}
       onBack={() => leave(() => { workspace.open(null); void workspace.refresh(); })}
       onMoved={(e) => { workspace.open(e); void workspace.refresh(); }}
@@ -409,7 +404,7 @@ function FilesPanel({ session, size, onSize, onClose, onSettings }: FilesProps) 
         <b>Files</b>
         <span className="grow" />
         {onSettings && <button className="quiet" data-act="file-settings" disabled={isGm ? busy : !!storageBlocked} title={isGm ? undefined : storageBlocked} onClick={onSettings}>File settings</button>}
-        {!onSettings && session.personal && reachable && !changing && (
+        {!onSettings && session.files.personal && reachable && !changing && (
           <button className="files-change" data-act="files-change" disabled={!!storageBlocked}
             title={storageBlocked || 'Choose where to keep files'} onClick={() => setChanging(true)}>Change file location…</button>
         )}
@@ -417,7 +412,7 @@ function FilesPanel({ session, size, onSize, onClose, onSettings }: FilesProps) 
           ? <button className="quiet files-size" data-act="files-size" data-size="side" title="Move the files into the side panel; the table comes back to the middle" onClick={() => onSize('side')}>⤡ To the side</button>
           : <button className="quiet files-size" data-act="files-size" data-size="wide" title="Show the files over the middle of the table; the faces go to a strip on top" onClick={() => onSize('wide')}>⤢ Open wide</button>)}
         {wide && onClose && <button className="quiet" data-act="files-close" title="Close the files" aria-label="Close the files" onClick={onClose}>✕</button>}
-        {session.personal && reachable && !changing && storageBlocked && (
+        {session.files.personal && reachable && !changing && storageBlocked && (
           <span className="dim small files-reason">{storageBlocked}</span>
         )}
       </div>
@@ -438,27 +433,25 @@ function FilesPanel({ session, size, onSize, onClose, onSettings }: FilesProps) 
           <div className="small dim">If you leave, your text is kept on this page until you open the note again or close the page.</div>
         </div>
       )}
-      {session.personal && (!reachable || changing) ? (
-        <LocationChoice session={session} storage={session.personal} done={() => setChanging(false)} />
+      {session.files.personal && (!reachable || changing) ? (
+        <LocationChoice session={session} storage={session.files.personal} done={() => setChanging(false)} />
       ) : <div className="files-body">{listPart}{openPart}</div>}
     </aside>
   );
 }
 
 /** One file opened: a note (editor or reading view), a picture, a PDF, or music (a line about it). */
-function Opened({ workspace, entry, wide, leaving, onWide, onBack, onMoved, onDropped }: {
+function Opened({ workspace, entry, wide, onWide, onBack, onMoved, onDropped }: {
   workspace: FileWorkspace; entry: FileEntry; wide: boolean;
-  leaving: { current: () => FileError | null };
   /** Open the files wide (offered in the side size where a file is hard to read in a column: a PDF). */
   onWide?: () => void;
   onBack: () => void; onMoved: (e: FileEntry) => void; onDropped: () => void;
 }) {
   const kind = kindOf(entry.name)!;
-  const [state, setState] = useState<{ text?: string; url?: string; at: number; kept?: Unsaved } | null>(null);
+  const [state, setState] = useState<{ draft?: NoteDraft; url?: string } | null>(null);
   const [problem, setProblem] = useState<string>();
   const [big, setBig] = useState(false);
   const [n, reload] = useState(0);
-  const unsaved = workspace.unsaved;
   useEffect(() => {
     if (kind === 'music' || kind === 'board') return;
     let alive = true;
@@ -466,33 +459,23 @@ function Opened({ workspace, entry, wide, leaving, onWide, onBack, onMoved, onDr
     setProblem(undefined);
     // Hide the old text while reloading from disk.
     setState(null);
-    const note = kind === 'note';
-    // Text kept from when this note was last closed unsaved: wait for a save of it under way, then take it over.
-    void (note ? unsaved.settle(entry.name) : Promise.resolve()).then(() => workspace.fileRead(entry.name)).then(async ({ blob, entry: e }) => {
-      if (!alive) return;
+    const load = async () => {
       if (kind === 'note') {
-        const text = await blob.text();
-        // The note was closed meanwhile: the kept text stays kept, not handed to an editor that is gone.
+        const draft = await workspace.openNote(entry.name);
+        if (alive) setState({ draft });
+      } else {
+        const { blob } = await workspace.fileRead(entry.name);
         if (!alive) return;
-        setState({ text, at: e.at, ...(note && n === 0 ? { kept: unsaved.take(entry.name) } : {}) });
-      }
-      else {
-        // Shown only as a picture or a PDF of a type the app allows (never SVG, never HTML), from its own bytes.
         url = URL.createObjectURL(new Blob([blob], { type: typeOf(entry.name) }));
-        setState({ url, at: e.at });
+        setState({ url });
       }
-    }, (e) => {
-      if (!alive) return;
-      // The file went from the folder while text for it was kept here: the editor starts from that text and asks.
-      const kept = note && n === 0 && codeOf(e) === 'missing' ? unsaved.take(entry.name) : undefined;
-      if (kept) return setState({ text: '', at: 0, kept: { ...kept, stuck: 'missing' } });
-      setProblem(words(e, entry.name));
-    });
+    };
+    void load().catch(e => { if (alive) setProblem(words(e, entry.name)); });
     return () => {
       alive = false;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [workspace, entry.name, kind, n, unsaved]);
+  }, [workspace, entry.name, kind, n]);
 
   const what = kind === 'note' ? 'Saved automatically as you write'
     : kind === 'pdf' ? 'a PDF can be read here, not changed'
@@ -531,8 +514,8 @@ function Opened({ workspace, entry, wide, leaving, onWide, onBack, onMoved, onDr
           <div className="small dim files-pdf-alt">Not showing? <a href={state.url} target="_blank" rel="noopener noreferrer" data-act="file-pdf-tab">Open it in a new tab</a>.</div>
         </div>
       )}
-      {kind === 'note' && state && state.text !== undefined && (
-        <NoteEditor key={n} workspace={workspace} name={entry.name} text={state.text} at={state.at} kept={state.kept} wide={wide} leaving={leaving} onReload={() => reload((x) => x + 1)} onMoved={onMoved} onDrop={onDropped} />
+      {state?.draft && (
+        <NoteEditor key={n} workspace={workspace} draft={state.draft} wide={wide} onReload={() => reload((x) => x + 1)} onMoved={onMoved} onDrop={onDropped} />
       )}
     </div>
   );
@@ -587,37 +570,37 @@ export function SaveSign({ state, savedAt, retryAt, progress }: { state: SaveSta
   );
 }
 
-/**
- * A note being edited. Saved AUTOSAVE_MS after the last key and at least every
- * MAX_UNSAVED_MS while typing goes on (saveDelay), when the note or the panel closes or
- * another file is opened, and when the page is hidden or left (the GM, 2026-12-19: "reduce
- * situations when changes are not saved"); the browser asks before the page goes while a
- * change is not saved. Ask before overwriting a note changed on disk or recreating a
- * renamed or deleted note. Text not saved when the editor closes goes to the page's UnsavedNotes,
- * which keeps trying (review of N11), and comes back here when the note is opened again.
- * Undo and redo are this editor's own (state/history.ts), as buttons and as Ctrl+Z, Ctrl+Shift+Z, Ctrl+Y.
- */
-function NoteEditor({ workspace, name, text: fileText, at, kept, wide, leaving, onReload, onMoved, onDrop }: {
-  workspace: FileWorkspace; name: string; text: string; at: number; kept?: Unsaved; wide: boolean;
-  leaving: { current: () => FileError | null };
+function NoteEditor({ workspace, draft, wide, onReload, onMoved, onDrop }: {
+  workspace: FileWorkspace; draft: NoteDraft; wide: boolean;
   onReload: () => void; onMoved: (e: FileEntry) => void; onDrop: () => void;
 }) {
-  const first = kept?.text ?? fileText;
-  const [text, setText] = useState(first);
+  const { name } = draft;
+  const state = useSyncExternalStore(draft.subscribe, draft.snapshot);
+  const { text, save, base } = state;
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    const flush = () => { if (draft.snapshot().save === 'dirty') void draft.flush(); };
+    const hidden = () => { if (document.visibilityState === 'hidden') flush(); };
+    document.addEventListener('visibilitychange', hidden);
+    window.addEventListener('pagehide', flush);
+    return () => {
+      gone.current = true;
+      document.removeEventListener('visibilitychange', hidden);
+      window.removeEventListener('pagehide', flush);
+      flush();
+    };
+  }, [draft]);
+
   // A second copy of a long note makes the browser lay out megabytes on every key.
   const split = wide && text.length <= MAX_FORMATTED;
   const shown = useDeferredValue(split ? text : '');
   const [preview, setPreview] = useState(false);
-  const stuck = kept?.stuck === 'changed' || kept?.stuck === 'missing' || kept?.stuck === 'exists' ? kept.stuck : null;
-  const [save, setSave] = useState<SaveState>(stuck ? 'conflict' : first === fileText ? 'saved' : 'dirty');
-  const [savedAt, setSavedAt] = useState<number | undefined>(at > 0 && first === fileText ? at : undefined);
-  const [retryAt, setRetryAt] = useState<number>();
-  /** Why a save waits for the person: changed / missing in the folder, or a name clash in letter case. */
-  const [why, setWhy] = useState<'changed' | 'missing' | 'exists'>(stuck ?? 'changed');
-  const [problem, setProblem] = useState<string | undefined>(kept?.stuck && !stuck ? errorText(kept.stuck, name) : undefined);
+  const [problem, setProblem] = useState<string>();
+  const retryAt = state.save === 'error' ? state.retryAt : undefined;
   const [saveAs, setSaveAs] = useState('');
   const [copied, setCopied] = useState<'yes' | 'no' | null>(null);
-  const [history] = useState(() => new TextHistory(first));
+  const [history] = useState(() => new TextHistory(text));
   const [versions, setVersions] = useState<NoteVersion[]>();
   useEffect(() => { if (save !== 'saved') setVersions(undefined); }, [save]);
   const [restoring, setRestoring] = useState(false);
@@ -634,7 +617,7 @@ function NoteEditor({ workspace, name, text: fileText, at, kept, wide, leaving, 
     setRestoring(true);
     try {
       const restored = await workspace.restoreVersion(name, id);
-      if (!live.current.gone) onMoved(restored);
+      if (!gone.current) onMoved(restored);
     } catch (e) {
       setProblem(words(e, name));
       setRestoring(false);
@@ -643,140 +626,18 @@ function NoteEditor({ workspace, name, text: fileText, at, kept, wide, leaving, 
   const box = useRef<HTMLTextAreaElement>(null);
   /** Where the caret goes after an undo or redo, set on the next render. */
   const caret = useRef<number | null>(null);
-  const live = useRef({
-    text: first, saved: fileText, base: kept ? kept.base : at as number | undefined, pending: undefined as { write: Promise<FileEntry>; text: string } | undefined, again: false,
-    conflict: stuck as 'changed' | 'missing' | 'exists' | null, timer: null as ReturnType<typeof setTimeout> | null, gone: false,
-    /** When the first change not sent yet was made (for MAX_UNSAVED_MS); null when everything typed has been sent. */
-    dirtySince: null as number | null,
-    /** The last try to save failed: the note stays marked in red until a save goes through. */
-    failed: false,
-  });
-  const unsaved = workspace.unsaved;
-
-  /** The editor closed: text not saved goes to UnsavedNotes, which keeps it for the page and tries again. */
-  const handOver = useCallback(() => {
-    const l = live.current;
-    if (l.timer) clearTimeout(l.timer);
-    l.timer = null;
-    unsaved.failing(name, false);
-    if (l.pending || l.text !== l.saved) unsaved.keep(name, {
-      text: l.text, base: l.base, stuck: l.pending ? undefined : l.conflict ?? undefined, failed: l.failed || undefined,
-    }, l.pending);
-  }, [unsaved, name]);
-
-  /** A save failed: red everywhere (the sign, the list, the 📁 icon) until one goes through. */
-  const failed = useCallback((yes: boolean) => {
-    live.current.failed = yes;
-    unsaved.failing(name, yes);
-  }, [unsaved, name]);
-
-  const write = useCallback(async (force = false) => {
-    const l = live.current;
-    if (l.timer) clearTimeout(l.timer);
-    l.timer = null;
-    if (l.pending) {
-      l.again = true;
-      return;
-    }
-    if (l.text === l.saved && !force) return;
-    if (l.conflict && !force) return;
-    const blob = new Blob([l.text], { type: 'text/plain' });
-    if (blob.size > MAX_SHARED_BYTES) {
-      if (!l.gone) {
-        setSave('error');
-        setRetryAt(undefined);
-        setProblem(`This note is ${sizeText(blob.size)}. Notes can be up to ${sizeText(MAX_SHARED_BYTES)}. It is not saved until it is shorter.`);
-        failed(true);
-      }
-      return;
-    }
-    const sending = l.text;
-    l.pending = { text: sending, write: workspace.fileWrite(name, blob, l.base, force || undefined) };
-    l.dirtySince = null;
-    if (!l.gone) setSave('saving');
-    try {
-      const entry = await l.pending.write;
-      l.base = entry.at;
-      l.saved = sending;
-      l.conflict = null;
-      if (!l.gone) {
-        failed(false);
-        setProblem(undefined);
-        setRetryAt(undefined);
-        setSavedAt(Date.now());
-        setSave(l.text === l.saved ? 'saved' : 'dirty');
-      }
-    } catch (e) {
-      const code = codeOf(e);
-      if (code === 'changed' || code === 'missing' || code === 'exists') {
-        l.conflict = code;
-        if (!l.gone) {
-          failed(true);
-          setWhy(code);
-          setSave('conflict');
-          setRetryAt(undefined);
-          setProblem(undefined);
-        }
-      } else {
-        const again = passing(code);
-        if (!l.gone) {
-          failed(true);
-          setSave('error');
-          setProblem(`${words(e, name)}${again ? ' Your text stays on this page. Saving will retry automatically.' : ''}`);
-          setRetryAt(again ? Date.now() + RETRY_MS : undefined);
-        }
-        if (again && !l.gone) l.timer = setTimeout(() => void write(), RETRY_MS);
-      }
-    } finally {
-      l.pending = undefined;
-      if (!l.gone && l.again) {
-        l.again = false;
-        if (l.text !== l.saved && !l.conflict) void write();
-      }
-    }
-  }, [workspace, name, failed]);
-
-  /** The text is now `v` (typed, or a step of undo/redo): shown, and saved by the rhythm above. */
-  const apply = (v: string) => {
-    const l = live.current;
-    l.text = v;
-    setText(v);
-    if (l.conflict) return;
-    // After a failure the next try is already timed (RETRY_MS); typing does not hurry it.
-    if (save === 'error' && l.timer) return;
-    if (l.pending) {
-      // Even undoing to the previous disk text may require a second write.
-      l.again = true;
-      setSave('saving');
-      return;
-    }
-    setSave(v === l.saved ? 'saved' : 'dirty');
-    if (l.timer) clearTimeout(l.timer);
-    l.timer = null;
-    if (v === l.saved) {
-      // Undone back to what is saved: nothing is waiting any more.
-      l.dirtySince = null;
-      setProblem(undefined);
-      if (l.failed) failed(false);
-      return;
-    }
-    const now = Date.now();
-    l.dirtySince ??= now;
-    l.timer = setTimeout(() => void write(), saveDelay(now, l.dirtySince));
-  };
-
   const change = (v: string) => {
     history.record(v, Date.now());
-    apply(v);
+    draft.edit(v);
   };
 
   const step = (back: boolean) => {
     if (restoring || savingAs) return;
-    const before = live.current.text;
+    const before = draft.text;
     const v = back ? history.undo() : history.redo();
     if (v === null) return;
     caret.current = caretAfter(before, v);
-    apply(v);
+    draft.edit(v);
   };
 
   // After an undo or redo the caret goes where the text changed, not to the end.
@@ -801,16 +662,13 @@ function NoteEditor({ workspace, name, text: fileText, at, kept, wide, leaving, 
   /** Save under another name (a clash in letter case with another file): the new file is opened. */
   const writeAs = async (typed: string) => {
     if (savingAs) return;
-    const l = live.current;
     const to = cleanName(`${typed.trim().replace(/\.md$/i, '')}.md`);
     if (kindOf(to) !== 'note') return setProblem(errorText('name'));
     setSavingAs(true);
     try {
-      const entry = await workspace.fileWrite(to, new Blob([l.text], { type: 'text/plain' }));
-      if (l.gone) return;
-      l.saved = l.text;
-      l.conflict = null;
-      failed(false);
+      const entry = await workspace.fileWrite(to, new Blob([draft.text], { type: 'text/plain' }));
+      if (gone.current) return;
+      draft.discard();
       onMoved(entry);
     } catch (e) {
       setProblem(words(e, to));
@@ -819,64 +677,13 @@ function NoteEditor({ workspace, name, text: fileText, at, kept, wide, leaving, 
   };
 
   const copy = () => {
-    navigator.clipboard.writeText(live.current.text).then(() => setCopied('yes'), () => {
+    navigator.clipboard.writeText(draft.text).then(() => setCopied('yes'), () => {
       // No clipboard (an older browser, or not allowed): select the text, to copy by hand.
       setCopied('no');
       setPreview(false);
       box.current?.select();
     });
     setTimeout(() => setCopied(null), 4000);
-  };
-
-  // Leaving with the text not saved for a reason only the person can settle: Files asks first.
-  useEffect(() => {
-    leaving.current = () => {
-      const l = live.current;
-      return l.text !== l.saved && l.conflict ? l.conflict : null;
-    };
-    return () => { leaving.current = () => null; };
-  }, [leaving]);
-
-  // Text brought back that is not saved yet (kept after a failed save): try it now.
-  useEffect(() => {
-    if (first !== fileText && !stuck) void write();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // The page hidden (another tab, the phone locked) or being left: save now, as a last chance.
-  useEffect(() => {
-    const now = () => {
-      const l = live.current;
-      if (l.text !== l.saved && !l.conflict && !l.pending) void write();
-    };
-    const hidden = () => { if (document.visibilityState === 'hidden') now(); };
-    document.addEventListener('visibilitychange', hidden);
-    window.addEventListener('pagehide', now);
-    return () => {
-      document.removeEventListener('visibilitychange', hidden);
-      window.removeEventListener('pagehide', now);
-    };
-  }, [write]);
-
-  // Closing the note or the panel saves what is waiting; leaving the page with a change not saved asks first.
-  useEffect(() => {
-    const l = live.current;
-    const warn = (e: BeforeUnloadEvent) => {
-      if (l.pending || l.text !== l.saved) e.preventDefault();
-    };
-    window.addEventListener('beforeunload', warn);
-    return () => {
-      window.removeEventListener('beforeunload', warn);
-      l.gone = true;
-      handOver();
-    };
-  }, [handOver]);
-
-  /** Drops this editor's changes: nothing is handed over when it closes. */
-  const drop = () => {
-    const l = live.current;
-    l.saved = l.text;
-    l.conflict = null;
-    failed(false);
   };
 
   const area = (
@@ -902,7 +709,7 @@ function NoteEditor({ workspace, name, text: fileText, at, kept, wide, leaving, 
         <button className="files-step" data-act="file-redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled={!history.canRedo} onClick={() => step(false)}>↷</button>
         <button className="quiet" data-act="file-versions" disabled={save !== 'saved'} aria-expanded={!!versions} onClick={() => void showVersions()}>Versions</button>
         <span className="grow" />
-        <SaveSign state={save} savedAt={savedAt} retryAt={retryAt} />
+        <SaveSign state={save} savedAt={base} retryAt={retryAt} />
       </div>
       {versions && <div className="chat-notice small file-versions">
         {versions.length ? 'Restore an earlier version as a separate copy.' : 'No earlier versions for this name yet.'}
@@ -914,31 +721,31 @@ function NoteEditor({ workspace, name, text: fileText, at, kept, wide, leaving, 
       </div>}
       {save === 'error' && (
         <div className="files-alarm" role="alert" data-files-note data-files-failed>
-          <span className="files-alarm-words"><b>⚠ {name} is NOT saved.</b> {problem}</span>
+          <span className="files-alarm-words"><b>⚠ {name} is NOT saved.</b> {state.save === 'error' && state.error}{retryAt && ' Your text stays on this page. Saving will retry automatically.'}</span>
           <span className="files-alarm-acts">
-            <button className="files-alarm-main" data-act="file-save-now" title="Try to save it now" onClick={() => void write()}>Try now</button>
+            <button className="files-alarm-main" data-act="file-save-now" title="Try to save it now" onClick={() => void draft.flush()}>Try now</button>
             <button data-act="file-copy-text" title="Copy the whole text, to keep it somewhere else" onClick={copy}>{copied === 'yes' ? 'Copied ✓' : 'Copy my text'}</button>
           </span>
           {copied === 'no' && <span className="small">Could not copy by itself: the text is selected, press Ctrl+C.</span>}
         </div>
       )}
-      {save === 'conflict' && why === 'changed' && (
+      {state.save === 'conflict' && state.why === 'changed' && (
         <div className="chat-notice small" data-files-conflict="changed">
           {errorText('changed', name)}{' '}
-          <button className="quiet" data-act="file-overwrite" onClick={() => void write(true)}>Save my edits</button>{' '}
-          <button className="quiet" data-act="file-load-theirs" onClick={() => { drop(); onReload(); }}>Reload from disk</button>
+          <button className="quiet" data-act="file-overwrite" onClick={() => void draft.flush(true)}>Save my edits</button>{' '}
+          <button className="quiet" data-act="file-load-theirs" onClick={() => { draft.discard(); onReload(); }}>Reload from disk</button>
           <div className="dim">“Save my edits” writes your text over it. “Reload from disk” drops your changes since the last save.</div>
         </div>
       )}
-      {save === 'conflict' && why === 'missing' && (
+      {state.save === 'conflict' && state.why === 'missing' && (
         <div className="chat-notice small" data-files-conflict="missing">
           “{name}” was renamed or deleted in your folder since you opened it.{' '}
-          <button className="quiet" data-act="file-overwrite" onClick={() => void write(true)}>Save my edits</button>{' '}
-          <button className="quiet" data-act="file-drop-mine" onClick={() => { drop(); onDrop(); }}>Discard edits</button>
+          <button className="quiet" data-act="file-overwrite" onClick={() => void draft.flush(true)}>Save my edits</button>{' '}
+          <button className="quiet" data-act="file-drop-mine" onClick={() => { draft.discard(); onDrop(); }}>Discard edits</button>
           <div className="dim">“Save my edits” saves your text as “{name}” again. “Discard edits” closes the note without saving.</div>
         </div>
       )}
-      {save === 'conflict' && why === 'exists' && (
+      {state.save === 'conflict' && state.why === 'exists' && (
         <form className="chat-notice small" data-files-conflict="exists" onSubmit={(e) => { e.preventDefault(); void writeAs(saveAs); }}>
           Another file has the name “{name}” in other capital letters, so this note cannot be saved under it. Save it as:{' '}
           <input data-files-saveas disabled={savingAs} value={saveAs} maxLength={90} placeholder="Another name" onChange={(e) => setSaveAs(e.target.value)} />

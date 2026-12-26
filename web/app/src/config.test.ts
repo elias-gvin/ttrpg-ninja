@@ -27,11 +27,11 @@ describe('deployment availability', () => {
     try {
       const { Session } = await import('./state/session');
       const s = new Session({ room: 'demo', gmId: 'gm', id: 'alice', name: 'Alice' });
-      expect(s.backup).toBeUndefined();
+      expect(s.files.backup).toBeUndefined();
       expect(s.tracks).toBeUndefined();
       expect(s.capture).toBeUndefined();
-      expect(s.personal).toBeTruthy();
-      expect(s.copies).toBeTruthy();
+      expect(s.files.personal).toBeTruthy();
+      expect(s.files.copies).toBeTruthy();
     } finally { vi.unstubAllGlobals(); vi.resetModules(); }
   });
 });

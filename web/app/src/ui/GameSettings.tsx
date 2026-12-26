@@ -5,14 +5,14 @@
 // picture, microphone, camera, sound, layout and theme use the same components as the
 // settings panel at the table (ui/Pickers.tsx), so the two look and behave alike.
 
+import { fileMessage, allowed, cleanName, freeName, GM_FILES, FilesHost, kindOf, limitFor, limitsLine } from '../state/files';
 import { features } from '../config';
 import { PRIORITIES, priority, type Priority } from '../rtc/bandwidth';
 import { MediaSettings } from './MediaSettings';
 import { BACKUP_MEGABYTES, backupLimit, backupOverview, cleanBackupSettings, type BackupSettings, type SeatBackup } from '../state/backup';
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { gameFromFile, guestLink, newGame, newGuestKey, newPlayer, playerLink, REC, recordingLink, savesLog, type Game, type Player } from '../state/game';
-import { fileMessage, FileWorkspace } from '../state/fileWorkspace';
-import { allowed, cleanName, freeName, GM_FILES, FilesHost, kindOf, limitFor, limitsLine } from '../state/files';
+import { FileWorkspace } from '../state/fileWorkspace';
 import { sizeText } from '../state/chat';
 import { loadPrefs, savePrefs } from '../state/prefs';
 import { audioOnlySource, buildLink, parseLink, randomId, type RecChoices, type RecShow } from '../protocol/link';
@@ -543,7 +543,7 @@ function GmStorage(p: { game: Game; store: Store; readOnly: boolean; session: Se
       if (!picked.length) return;
       // Use the table's writer when open. Browse also works before joining the table.
       const host = new FilesHost(p.store.filesOf(game.id));
-      const files = p.session?.workspace ?? new FileWorkspace(() => ({ host, who: GM_FILES, gm: true }), () => {});
+      const files = p.session?.files.workspace ?? new FileWorkspace(() => ({ host, who: GM_FILES, gm: true }), () => {});
       const here = new Map((await files.fileList()).map(f => [f.name, f]));
       const taken = [...here.keys()];
       const said: string[] = [];

@@ -117,3 +117,19 @@ it('clears only the receipt five seconds after the last delivery', async () => {
     vi.useRealTimers();
   }
 });
+
+it('reopens the same draft while writing and blocks switching folders until undo is on disk', async () => {
+  const host = new FilesHost(memoryDisk());
+  const files = new FileWorkspace(() => ({ host, who: 'p_1', gm: false }), () => {});
+  await files.fileWrite('Sheet.md', new Blob(['A']));
+  const draft = await files.openNote('Sheet.md');
+  draft.edit('B');
+  await expect(files.settled()).rejects.toThrow('Save your changes');
+  const writing = draft.flush();
+  draft.edit('A');
+  expect(await files.openNote('Sheet.md')).toBe(draft);
+  expect(files.storageBlocked).toBeTruthy();
+  await writing;
+  await files.settled();
+  expect(await (await files.fileRead('Sheet.md')).blob.text()).toBe('A');
+});

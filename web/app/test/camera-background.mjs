@@ -220,7 +220,7 @@ try {
   await page.evaluate(async () => {
     window.writes = 0;
     (await import('/test/camera-background.jsx')).setup(300, 150, {
-      filesReachable: true, localFileScope: 'test',
+      reachable: true, scope: 'test',
       workspace: {
         fileList: async () => [],
         saveLocalPicture: () => {

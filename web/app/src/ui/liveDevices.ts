@@ -35,7 +35,7 @@ const listeners = new Set<() => void>();
 /** Everything but the functions: a change here means the sheet must draw again. */
 function shown(d: LiveDevices | null): unknown[] {
   if (!d) return [null];
-  return [d.devices, d.micId, d.camId, d.hasMic, d.hasCam, d.micTrack, d.camTrack, d.liveCamera, d.cameraBackground, d.cameraFiles, d.cameraFiles?.filesReachable, !!d.onCameraBackground, d.micOn, d.cleanup, d.gate, d.speakerId, d.layout, d.theme, d.scale, d.accent, d.background, d.font];
+  return [d.devices, d.micId, d.camId, d.hasMic, d.hasCam, d.micTrack, d.camTrack, d.liveCamera, d.cameraBackground, d.cameraFiles, d.cameraFiles?.reachable, !!d.onCameraBackground, d.micOn, d.cleanup, d.gate, d.speakerId, d.layout, d.theme, d.scale, d.accent, d.background, d.font];
 }
 
 /** Called by the GM's table after every render, and with null when it closes. */

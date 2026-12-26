@@ -43,6 +43,7 @@ vi.mock('../rtc/room', () => {
         other.onChange();
       }
     }
+    setAdmitted = vi.fn();
     setProfile(name: string) { this.opts.name = name; }
     // Video caps: the fake keeps what it was told last.
     caps: { quality: string; recorders: string[] } = { quality: 'auto', recorders: [] };
@@ -133,8 +134,8 @@ import { readArchive, validRecord } from './archive';
 import { parseLink } from '../protocol/link';
 import { CHECK_MOST_MS, CHECK_MS, EMPTY_MS, GM_AWAY_MS } from './tableClock';
 import { guestLink, newGame, newPlayer, playerLink, recordingLink, type Game } from './game';
-import { BELL_TEXT, FileProblem, MEDIA_TIMEOUT_MS, Session } from './session';
-import { memoryDisk, FilesHost, MAX_FILES } from './files';
+import { BELL_TEXT, MEDIA_TIMEOUT_MS, Session } from './session';
+import { memoryDisk, FilesHost, FileProblem, MAX_FILES } from './files';
 import { memoryBackups } from './backupFolder';
 
 const settle = () => new Promise((r) => setTimeout(r, 30));
@@ -229,6 +230,21 @@ describe('optional GM approval for shared links', () => {
     tick(page);
     return page;
   }
+
+  it('suspends guest media when the same GM connection returns them to waiting', async () => {
+    const { gm } = await table();
+    const guest = await shared('guest');
+    expect(guest.phase).toBe('in');
+    const roster = (people: RosterMsg['people']) => gm.room.send(make<RosterMsg>(game.gmId, {
+      t: 'roster', startedAt: gm.startedAt, closed: 0, gmName: 'Greg', people,
+    }), 'u-g_guest');
+    roster([]);
+    expect(guest.phase).toBe('waiting');
+    expect(guest.room.setAdmitted).toHaveBeenLastCalledWith(false);
+    roster([...gm.roster.values()]);
+    expect(guest.phase).toBe('in');
+    expect(guest.room.setAdmitted).toHaveBeenLastCalledWith(true);
+  });
 
   it('keeps waiting guests out of the roster and chat, deduplicates, admits and declines independently', async () => {
     const { gm, a, w } = await table({ approveGuests: true });
@@ -2186,8 +2202,8 @@ describe('files and notes (N11)', () => {
     const page = (id: string, key: string, name: string, more = {}) => new Session({ ...base, id, name, gmId: game.gmId, key, ...more });
     const a = page(ann.id, ann.key, 'Ann');
     const b = page(bob.id, bob.key, 'Bob');
-    a.personal!.host = new FilesHost(local);
-    b.personal!.host = new FilesHost(local);
+    a.files.personal!.host = new FilesHost(local);
+    b.files.personal!.host = new FilesHost(local);
     const watchLink = game.guestLinks.find((g) => g.role === 'watch')!;
     const guestLink = game.guestLinks.find((g) => g.role === 'player')!;
     const w = page('w1', watchLink.key, 'Wendy', { guest: watchLink.id, watch: true });
@@ -2202,72 +2218,72 @@ describe('files and notes (N11)', () => {
 
   it('a player keeps notes on their device and never writes through the GM', async () => {
     const t = await filesTable();
-    expect(t.a.hasFiles).toBe(true);
-    const e = await t.a.workspace.fileWrite('Sheet.md', new Blob(['# Ann\nHP 12']));
+    expect(t.a.files.available).toBe(true);
+    const e = await t.a.files.workspace.fileWrite('Sheet.md', new Blob(['# Ann\nHP 12']));
     expect(t.local.files.has(`${t.ann.id}/Sheet.md`)).toBe(true);
     expect(t.disk.files.size).toBe(0);
-    expect((await t.a.workspace.fileList()).map((f) => f.name)).toEqual(['Sheet.md']);
-    const r = await t.a.workspace.fileRead('Sheet.md');
+    expect((await t.a.files.workspace.fileList()).map((f) => f.name)).toEqual(['Sheet.md']);
+    const r = await t.a.files.workspace.fileRead('Sheet.md');
     expect(await r.blob.text()).toBe('# Ann\nHP 12');
     expect(r.entry.at).toBe(e.at);
     // Bob sees only his own (empty) list.
-    expect(await t.b.workspace.fileList()).toEqual([]);
-    expect(await code(t.b.workspace.fileRead('Sheet.md'))).toBe('missing');
+    expect(await t.b.files.workspace.fileList()).toEqual([]);
+    expect(await code(t.b.files.workspace.fileRead('Sheet.md'))).toBe('missing');
     // Renaming and deleting.
-    await t.a.workspace.fileRename('Sheet.md', 'Ann.md');
-    await t.a.workspace.fileDelete('Ann.md');
-    expect(await t.a.workspace.fileList()).toEqual([]);
+    await t.a.files.workspace.fileRename('Sheet.md', 'Ann.md');
+    await t.a.files.workspace.fileDelete('Ann.md');
+    expect(await t.a.files.workspace.fileList()).toEqual([]);
     expect(t.local.removed).toEqual([`${t.ann.id}/Ann.md`]);
   });
 
   it('guests, spectators and recording pages have no files, even when they ask', async () => {
     const t = await filesTable();
-    expect(t.g.hasFiles).toBe(false);
-    expect(t.w.hasFiles).toBe(false);
-    expect(await code(t.g.workspace.fileList())).toBe('denied');
-    expect(await code(t.w.workspace.fileList())).toBe('denied');
+    expect(t.g.files.available).toBe(false);
+    expect(t.w.files.available).toBe(false);
+    expect(await code(t.g.files.workspace.fileList())).toBe('denied');
+    expect(await code(t.w.files.workspace.fileList())).toBe('denied');
     expect(t.disk.files.size).toBe(0);
   });
 
   it('a player cannot reach another folder: the request names no person, and kinds are checked', async () => {
     const t = await filesTable();
-    await t.gm.workspace.fileWrite('secret.md', new Blob(['plans']));
-    await t.b.workspace.fileWrite('bob.md', new Blob(['mine']));
-    expect(await code(t.a.workspace.fileRead('../gm/secret.md'))).toBe('name');
+    await t.gm.files.workspace.fileWrite('secret.md', new Blob(['plans']));
+    await t.b.files.workspace.fileWrite('bob.md', new Blob(['mine']));
+    expect(await code(t.a.files.workspace.fileRead('../gm/secret.md'))).toBe('name');
     // The GM's own kinds are refused for a player.
-    expect(await code(t.a.workspace.fileWrite('x.excalidraw', new Blob(['{}'])))).toBe('kind');
-    expect(await code(t.a.workspace.fileRead('bob.md'))).toBe('missing');
-    expect((await t.a.workspace.fileList()).length).toBe(0);
+    expect(await code(t.a.files.workspace.fileWrite('x.excalidraw', new Blob(['{}'])))).toBe('kind');
+    expect(await code(t.a.files.workspace.fileRead('bob.md'))).toBe('missing');
+    expect((await t.a.files.workspace.fileList()).length).toBe(0);
   });
 
   it('local saves leave the former GM-hosted seat files untouched', async () => {
     const t = await filesTable();
     await t.disk.write(t.ann.id, 'Sheet.md', new Blob(['old']));
-    await t.a.workspace.fileWrite('Sheet.md', new Blob(['HP 12']));
-    expect(await t.gm.workspace.fileList()).toEqual([]);
-    expect(await code(t.gm.workspace.fileRead('Sheet.md'))).toBe('missing');
-    expect(await (await t.a.workspace.fileRead('Sheet.md')).blob.text()).toBe('HP 12');
+    await t.a.files.workspace.fileWrite('Sheet.md', new Blob(['HP 12']));
+    expect(await t.gm.files.workspace.fileList()).toEqual([]);
+    expect(await code(t.gm.files.workspace.fileRead('Sheet.md'))).toBe('missing');
+    expect(await (await t.a.files.workspace.fileRead('Sheet.md')).blob.text()).toBe('HP 12');
     expect(await (await t.disk.read(t.ann.id, 'Sheet.md'))?.blob.text()).toBe('old');
     // The GM's own: wider kinds.
-    await t.gm.workspace.fileWrite('Dungeon.excalidraw', new Blob(['{"type":"excalidraw","elements":[]}']));
-    expect((await t.gm.workspace.fileList()).map((f) => f.name)).toEqual(['Dungeon.excalidraw']);
+    await t.gm.files.workspace.fileWrite('Dungeon.excalidraw', new Blob(['{"type":"excalidraw","elements":[]}']));
+    expect((await t.gm.files.workspace.fileList()).map((f) => f.name)).toEqual(['Dungeon.excalidraw']);
   });
 
   it('a note changed on the local disk since it was opened is not written over without asking', async () => {
     const t = await filesTable();
-    const first = await t.a.workspace.fileWrite('n.md', new Blob(['one']));
+    const first = await t.a.files.workspace.fileWrite('n.md', new Blob(['one']));
     await t.local.write(t.ann.id, 'n.md', new Blob(['edited externally']));
-    expect(await code(t.a.workspace.fileWrite('n.md', new Blob(['two']), first.at))).toBe('changed');
-    await t.a.workspace.fileWrite('n.md', new Blob(['two']), first.at, true);
-    expect(await (await t.a.workspace.fileRead('n.md')).blob.text()).toBe('two');
+    expect(await code(t.a.files.workspace.fileWrite('n.md', new Blob(['two']), first.at))).toBe('changed');
+    await t.a.files.workspace.fileWrite('n.md', new Blob(['two']), first.at, true);
+    expect(await (await t.a.files.workspace.fileRead('n.md')).blob.text()).toBe('two');
   });
 
   it('local files remain usable when the GM disconnects', async () => {
     const t = await filesTable();
     await t.gm.room.leave();
     await settle();
-    await t.a.workspace.fileWrite('lonely.md', new Blob(['hello']));
-    expect(await (await t.a.workspace.fileRead('lonely.md')).blob.text()).toBe('hello');
+    await t.a.files.workspace.fileWrite('lonely.md', new Blob(['hello']));
+    expect(await (await t.a.files.workspace.fileRead('lonely.md')).blob.text()).toBe('hello');
     expect(t.a.copyRecipients().find(p => p.id === t.bob.id)?.online).toBe(true);
     expect(t.a.copyRecipients().find(p => p.id === game.gmId)?.online).toBe(false);
   });
@@ -2299,16 +2315,16 @@ describe('files and notes (N11)', () => {
     const id = t.b.chatView()[0].id;
     t.b.openMedia(id);
     await new Promise((r) => setTimeout(r, 150));
-    await t.b.workspace.refresh();
+    await t.b.files.workspace.refresh();
     const names = await Promise.all([t.b.keepChatPicture(id), t.b.keepChatPicture(id)]);
     expect(names).toEqual(['Picture from Ann.png', 'Picture from Ann 2.png']);
-    for (const name of names) expect(t.b.workspace.isNew(name)).toBe(false);
+    for (const name of names) expect(t.b.files.workspace.isNew(name)).toBe(false);
     expect(t.local.files.get(`${t.bob.id}/Picture from Ann.png`)?.blob.size).toBe(bytes.length);
   });
 
   it('the GM opens a board file on the board', async () => {
     const t = await filesTable();
-    await t.gm.workspace.fileWrite('Map.excalidraw', new Blob(['{"type":"excalidraw"}']));
+    await t.gm.files.workspace.fileWrite('Map.excalidraw', new Blob(['{"type":"excalidraw"}']));
     const loading = t.gm.openOnBoard('Map.excalidraw');
     await t.gm.openBoard();
     expect(t.gm.boardLive).toBe(false);
@@ -2328,21 +2344,21 @@ describe('files and notes (N11)', () => {
   it('the local file limit holds during concurrent writes', async () => {
     const t = await filesTable(true);
     for (let i = 0; i < MAX_FILES - 1; i++) await t.local.write(t.ann.id, `n${i}.md`, new Blob(['x']));
-    const answers = await Promise.all(Array.from({ length: 30 }, (_, i) => code(t.a.workspace.fileWrite(`new${i}.md`, new Blob([])))));
+    const answers = await Promise.all(Array.from({ length: 30 }, (_, i) => code(t.a.files.workspace.fileWrite(`new${i}.md`, new Blob([])))));
     expect(answers.filter(x => x === 'ok')).toHaveLength(1);
     expect(answers.filter(x => x === 'full')).toHaveLength(29);
     expect((await t.local.list(t.ann.id)).length).toBe(MAX_FILES);
-    expect(await code(t.a.workspace.fileRead('n1.md'))).toBe('ok');
+    expect(await code(t.a.files.workspace.fileRead('n1.md'))).toBe('ok');
   });
 
   it('two writes over the same version: one goes through, the other hears "changed" (review of N11)', async () => {
     const t = await filesTable(true);
-    const first = await t.a.workspace.fileWrite('n.md', new Blob(['one']));
-    const answers = await Promise.all([0, 1].map(() => code(t.a.workspace.fileWrite('n.md', new Blob(['two']), first.at))));
+    const first = await t.a.files.workspace.fileWrite('n.md', new Blob(['one']));
+    const answers = await Promise.all([0, 1].map(() => code(t.a.files.workspace.fileWrite('n.md', new Blob(['two']), first.at))));
     expect(answers.sort()).toEqual(['changed', 'ok']);
     // The GM's own requests go through the same kind of queue.
-    const g = await t.gm.workspace.fileWrite('g.md', new Blob(['a']));
-    const both = await Promise.all([0, 1].map(() => code(t.gm.workspace.fileWrite('g.md', new Blob(['b']), g.at))));
+    const g = await t.gm.files.workspace.fileWrite('g.md', new Blob(['a']));
+    const both = await Promise.all([0, 1].map(() => code(t.gm.files.workspace.fileWrite('g.md', new Blob(['b']), g.at))));
     expect(both.sort()).toEqual(['changed', 'ok']);
   });
 
@@ -2351,8 +2367,8 @@ describe('files and notes (N11)', () => {
     const bytes = new Uint8Array(200_000).map((_, i) => i % 251);
     bytes.set([0x89, 0x50, 0x4e, 0x47]);
     const [pic, note] = await Promise.all([
-      code(t.a.workspace.fileWrite('map.png', new Blob([bytes], { type: 'image/png' }))),
-      code(t.a.workspace.fileWrite('n.md', new Blob(['hello']))),
+      code(t.a.files.workspace.fileWrite('map.png', new Blob([bytes], { type: 'image/png' }))),
+      code(t.a.files.workspace.fileWrite('n.md', new Blob(['hello']))),
     ]);
     expect([pic, note]).toEqual(['ok', 'ok']);
     expect(t.local.files.get(`${t.ann.id}/map.png`)?.blob.size).toBe(bytes.length);
@@ -2360,14 +2376,14 @@ describe('files and notes (N11)', () => {
 
   it('checks size in the player workspace', async () => {
     const t = await filesTable();
-    expect(await code(t.a.workspace.fileWrite('big.md', new Blob(['x'.repeat(300_000)])))).toBe('ok');
-    expect(await code(t.a.workspace.fileWrite('over.md', new Blob(['x'.repeat(10_000_001)])))).toBe('big');
+    expect(await code(t.a.files.workspace.fileWrite('big.md', new Blob(['x'.repeat(300_000)])))).toBe('ok');
+    expect(await code(t.a.files.workspace.fileWrite('over.md', new Blob(['x'.repeat(10_000_001)])))).toBe('big');
   });
 
   it('a list over 1000 files is cut, with how many more there are (review of N11)', async () => {
     const t = await filesTable();
     for (let i = 0; i < 1005; i++) await t.local.write(t.ann.id, `n${String(i).padStart(4, '0')}.md`, new Blob(['']));
-    const l = await t.a.workspace.fileListing();
+    const l = await t.a.files.workspace.fileListing();
     expect(l.files.length).toBe(1000);
     expect(l.more).toBe(5);
   });
@@ -2449,12 +2465,12 @@ describe('one table across sessions', () => {
     const { seat } = await setup();
     const a = seat(0);
     const b = seat(1);
-    a.personal!.host = new FilesHost(memoryDisk());
+    a.files.personal!.host = new FilesHost(memoryDisk());
     // A link from before the GM check cannot tell who sits on the GM's place: it backs nothing up, and says what helps.
     const lee = game.players[2];
     const old = new Session({ room: game.room, password: game.password, id: lee.id, name: lee.name, gmId: game.gmId, key: lee.key });
-    expect([!!old.personal, old.backup, old.backupNeedsLink]).toEqual([true, undefined, true]);
-    expect([!!a.backup, a.backupNeedsLink]).toEqual([true, false]);
+    expect([!!old.files.personal, old.files.backup, old.files.backupNeedsLink]).toEqual([true, undefined, true]);
+    expect([!!a.files.backup, a.files.backupNeedsLink]).toEqual([true, false]);
     const Bare = (roomModule as unknown as { Room: new (o: object) => {
       join(): Promise<void>; leave(): Promise<void>; onMessage: (msg: { t: string }) => void;
     } }).Room;
@@ -2464,11 +2480,11 @@ describe('one table across sessions', () => {
     impostor.onMessage = msg => got.push(msg);
     await impostor.join();
     await join(a, b);
-    await a.workspace.fileWrite('Sheet.md', new Blob(['# Ann']));
+    await a.files.workspace.fileWrite('Sheet.md', new Blob(['# Ann']));
     await discover(a, b);
-    a.backup!.check();
+    a.files.backup!.check();
     await settle();
-    expect(a.backup!.status).toBe('Waiting for GM.');
+    expect(a.files.backup!.status).toBe('Waiting for GM.');
     expect(got.length).toBeGreaterThan(0);
     expect(got.some(m => m.t === 'backup')).toBe(false);
     await impostor.leave();
@@ -2487,7 +2503,7 @@ describe('one table across sessions', () => {
     });
     await join(gm);
     await discover(gm, a, b);
-    a.backup!.check();
+    a.files.backup!.check();
     await settle();
     // Ann's page asked the proved GM what the backup holds, and was answered on her connection.
     expect(answers).toContainEqual({ to: 'u-' + game.players[0].id, op: 'index' });
@@ -2587,8 +2603,8 @@ describe('one table across sessions', () => {
     await join(guest);
     expect([a.phase, b.phase, guest.phase, w.phase]).toEqual(['in', 'in', 'waiting', 'waiting']);
     expect([gm, a, b, guest, w].map(page => page.isPermanentPlayer)).toEqual([false, true, true, false, false]);
-    expect(a.hasFiles).toBe(true);
-    expect(a.filesReachable).toBe(false); // No storage chosen. Chat and presence still work.
+    expect(a.files.available).toBe(true);
+    expect(a.files.reachable).toBe(false); // No storage chosen. Chat and presence still work.
     expect(a.logSaved).toBe(false);
     expect(a.say({ kind: 'text', text: 'setup' })).toBe(true);
     expect(b.say({ kind: 'roll', expr: 'd6', blind: false })).toBe(true);

@@ -2,20 +2,9 @@ import { AddingFiles, type Adding } from './addingFiles';
 import { UnsavedNotes } from './unsaved';
 import { imageExtension, sizeText } from './chat';
 import {
-  allowed, cleanName, errorText, freeName, kindOf, kindsFor, limitFor, MAX_SHARED_BYTES, typeOf, validName,
-  type FileEntry, type FileError, type FileReq, type FileResult, type FilesHost,
+  allowed, cleanName, FileProblem, fileMessage, freeName, kindOf, kindsFor, limitFor, MAX_SHARED_BYTES, typeOf, validName,
+  type FileEntry, type FileReq, type FileResult, type FilesHost,
 } from './files';
-
-/** A file request that did not go through, with the reason (and the file as it is now, for "changed" and "exists"). */
-export class FileProblem extends Error {
-  constructor(readonly code: FileError, readonly entry?: FileEntry) {
-    super(code);
-  }
-}
-
-export const fileMessage = (e: unknown, name?: string) => e instanceof FileProblem
-  ? errorText(e.code, e.code === 'exists' ? e.entry?.name ?? name : name)
-  : (e as Error)?.message || String(e);
 
 interface Folder { host: FilesHost; who: string; gm: boolean }
 
@@ -26,10 +15,8 @@ export class FileWorkspace {
   historyWarning = '';
 
   // Files and Settings can both close while notes and imports are still saving.
-  readonly unsaved = new UnsavedNotes(
-    (name, text, base) => this.fileWrite(name, new Blob([text], { type: 'text/plain' }), base),
-    e => e instanceof FileProblem ? e.code : undefined,
-  );
+  readonly unsaved = new UnsavedNotes((name, text, base, force) =>
+    this.fileWrite(name, new Blob([text], { type: 'text/plain' }), base, force));
   readonly uploads = new AddingFiles((name, blob) => this.fileWrite(name, blob), fileMessage);
   private preparing = 0;
   private listing = 0;
@@ -173,7 +160,13 @@ export class FileWorkspace {
     return { files: r.files ?? [], more: r.more ?? 0 };
   }
 
-  /** A file's bytes (typed by its name: a picture type, plain text, or plain bytes) and its entry. */
+  async openNote(name: string) {
+    const pending = this.unsaved.notes.get(name);
+    if (pending) return pending;
+    const { entry, blob } = await this.fileRead(name);
+    return this.unsaved.open(name, await blob.text(), entry.at);
+  }
+
   async fileRead(name: string): Promise<{ blob: Blob; entry: FileEntry }> {
     const r = await this.ask({ op: 'read', name });
     if (!r.blob || !r.entry) throw new FileProblem('failed');

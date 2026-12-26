@@ -157,6 +157,17 @@ export function errorText(e: FileError, name?: string): string {
   }
 }
 
+/** A file request that did not go through, with the reason (and the file as it is now, for "changed" and "exists"). */
+export class FileProblem extends Error {
+  constructor(readonly code: FileError, readonly entry?: FileEntry) {
+    super(errorText(code, entry?.name));
+  }
+}
+
+export const fileMessage = (e: unknown, name?: string) => e instanceof FileProblem
+  ? errorText(e.code, e.code === 'exists' ? e.entry?.name ?? name : name)
+  : (e as Error)?.message || String(e);
+
 /** A local workspace or seat folder. */
 export interface FileDisk {
   versions?(person: string, name: string): Promise<NoteVersions>;

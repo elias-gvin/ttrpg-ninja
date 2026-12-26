@@ -66,7 +66,7 @@ export function CameraPreview(props: Props) {
     if (!onApply || busy) return;
     setOperation('applying');
     setApplyProblem('');
-    const save = files?.filesReachable && selection && !selection.stored;
+    const save = files?.reachable && selection && !selection.stored;
     try {
       if (!await onApply(draft)) {
         setOperation('idle');
@@ -139,7 +139,7 @@ export function CameraPreview(props: Props) {
           <button type="button" className="quiet" onClick={() => edit(mode === 'green' ? { mode } : BACKGROUND_OFF)}>Remove</button>
         </div>}
         <small className="dim">{selection && !selection.stored
-          ? files?.filesReachable ? files.backup?.flags.on
+          ? files?.reachable ? files.backup?.flags.on
               ? 'Apply saves the picture to My files. The backup copies it to the GM’s game folder.'
               : 'Apply saves this picture to My files.'
             : 'This picture will only be used during this call.'

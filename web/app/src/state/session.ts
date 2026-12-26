@@ -10,7 +10,7 @@ import { Membership } from './membership';
 import type { JoinRequest } from './guestApproval';
 import { make } from '../protocol/messages';
 import type {
-  AccessMsg, ApprovalMsg, BackupMsg, FeedMsg, GmProofMsg, BoardAckMsg, BoardGetMsg, BoardMsg, BoardViewMsg, CaptureMsg, ChatAckMsg,
+  AccessMsg, ApprovalMsg, FeedMsg, GmProofMsg, BoardAckMsg, BoardGetMsg, BoardMsg, BoardViewMsg, CaptureMsg, ChatAckMsg,
   ChatMsg, DeleteMsg, DeniedMsg, EditMsg, EndMsg,
   HelloMsg, InkRequest, MarksMsg, Msg, MuteMsg, PicGetMsg, PicPartMsg, PresenceMsg, RelayMsg,
   RingMsg, RosterMsg, RosterSettings, SayMsg, SeatsMsg, SpectatorMsg, TableChatMsg,
@@ -42,26 +42,14 @@ import { savesLog, type Game } from './game';
 import { rosterSettings } from './rosterSettings';
 import { BoardClient, BoardHost } from './board';
 import { BigPictures, largeFor, pictureKey } from './bigPicture';
-import { Copies } from './copies';
 import { features } from '../config';
-import { Backup, BackupHost, type BackupBody } from './backup';
 import type { BackupFolder } from './backupFolder';
-import { CopyQueue } from './copyQueue';
-import { PersonalFiles } from './personalFiles';
-import { errorText, FilesHost, GM_FILES, kindOf, type FileDisk } from './files';
-import { FileProblem, FileWorkspace } from './fileWorkspace';
+import { FileProblem, kindOf, type FileDisk } from './files';
+import { TableFiles } from './tableFiles';
 
 /** The chat line of "Break's over: call everyone back" (N5). */
 export const BELL_TEXT = "🔔 Break's over: back to the table, please!";
 const why = (err: unknown) => (err as Error)?.message || String(err ?? 'unknown reason');
-/** A file problem said in words a person can read, not as its code. */
-async function worded<T>(name: string, work: () => Promise<T>): Promise<T> {
-  try {
-    return await work();
-  } catch (e) {
-    throw e instanceof FileProblem ? new Error(errorText(e.code, name)) : e;
-  }
-}
 /** What the GM's page brings to a session. */
 export interface GmSide {
   /** The game as it is now; Game settings can change it while the table is open. */
@@ -89,7 +77,6 @@ export interface GmSide {
   backups?: BackupFolder;
 }
 
-export { FileProblem } from './fileWorkspace';
 
 export { MEDIA_TIMEOUT_MS, type MediaState } from './chatAttachments';
 
@@ -155,7 +142,16 @@ export class Session {
   /** The invitation determines the role, even before a player chooses storage. */
   readonly isPermanentPlayer: boolean;
   readonly capture?: Capture;
-  phase: Phase;
+  private currentPhase: Phase;
+  get phase() { return this.currentPhase; }
+
+  private setPhase(next: Phase) {
+    if (this.currentPhase === next) return;
+    this.currentPhase = next;
+    if (this.opts.guest || this.opts.watch) this.room.setAdmitted(next === 'in');
+    if (next === 'in') this.files.open();
+  }
+
   private readonly clock: TableClock;
   private readonly seatsOffline?: SeatPeers;
   private readonly gmCheck?: GmCheck;
@@ -205,7 +201,7 @@ export class Session {
       else this.ackRelay();
       this.emit();
     };
-    this.phase = opts.gm ? 'in' : opts.gmId ? 'waiting' : 'free';
+    this.currentPhase = opts.gm ? 'in' : opts.gmId ? 'waiting' : 'free';
     this.isPermanentPlayer = !opts.gm && !!opts.gmId && !opts.watch && !opts.guest;
     this.clock = new TableClock(this.isPermanentPlayer || opts.gm ? 'table.clock.' + JSON.stringify([opts.room, opts.id]) : undefined);
     this.clock.recover(Date.now(), this.isPermanentPlayer);
@@ -231,7 +227,6 @@ export class Session {
       if (this.startedAt !== null) this.chat = opts.history ?? [];
       this.applySettings(rosterSettings(opts.gm.game(), this.saveLog));
       this.boardState = this.startedAt !== null && (opts.board ?? false);
-      this.filesHost = opts.gm.files ? new FilesHost(opts.gm.files) : null;
       if (resuming) this.log({ type: 'resume', game: opts.gm.game().name, lastSeen: opts.lastSeen });
       else this.log({ type: 'start', game: opts.gm.game().name });
     }
@@ -243,10 +238,6 @@ export class Session {
     }
     if (this.isPermanentPlayer && opts.gmId) {
       this.archive = new SeatArchive(JSON.stringify([opts.room, opts.id]), () => this.emit());
-      this.personal = new PersonalFiles(opts.room, opts.id, () => this.emit(), () => this.workspace.settled(), (id, changed) => {
-        this.workspace.resetLocation();
-        this.backup?.useLocation(id, changed);
-      });
       if (opts.pin && opts.proof && opts.seatSecret && opts.key) {
         this.checking = true;
         this.seatsOffline = new SeatPeers({
@@ -274,42 +265,16 @@ export class Session {
         changed: () => this.emit(),
       });
     }
-    if (this.filesHost || this.personal) {
-      const congested = () => this.room.budget?.reduced ?? false;
-      const send = (id: string, body: BackupBody) => this.sendBackground(id, make<BackupMsg>(opts.id, { t: 'backup', ...body }));
-      // Backup to the GM (F17): a permanent player's files go to the GM's game folder, and only there.
-      // A link from before the GM check cannot tell the GM's page from another on its place:
-      // the files would go to whoever sits there. Such a link backs nothing up.
-      this.backupNeedsLink = features.backup && !!this.personal && !this.gmCheck;
-      if (features.backup && this.personal && this.gmCheck) this.backup = new Backup(JSON.stringify([opts.room, opts.id]), {
-        gm: () => this.backupGm,
-        ready: () => this.filesReachable && !this.personal?.busy,
-        savingData: () => this.saveData,
-        congested,
-        list: () => this.workspace.fileList(),
-        read: name => worded(name, async () => (await this.workspace.fileRead(name)).blob),
-        save: (name, blob) => worded(name, () => this.workspace.receive(name, blob)),
-        replace: (name, blob, base) => worded(name, () => this.workspace.fileReplace(name, blob, base)),
-        send: (uuid, body) => uuid === this.backupGm && send(opts.gmId!, body),
-        changed: () => this.emit(),
-      });
-      const folder = opts.gm?.backups;
-      if (features.backup && folder) this.backupHost = new BackupHost({
-        folder,
-        settings: () => opts.gm!.game().backup,
-        member: id => !!this.seatConnection(id),
-        congested,
-        send,
-        changed: () => this.emit(),
-      });
-      this.copies = new Copies(opts.id, new CopyQueue(JSON.stringify([opts.room, opts.id])), {
-        online: id => !!this.seatConnection(id),
-        ready: () => this.filesReachable && !this.personal?.busy,
-        send: (id, msg) => this.sendBackground(id, msg),
-        save: (name, blob) => worded(name, async () => { await this.workspace.receive(name, blob, true); }),
-        changed: () => this.emit(),
-      });
-    }
+    this.files = new TableFiles({
+      room: opts.room, id: opts.id, gm: opts.gm, playerGm: this.isPermanentPlayer ? opts.gmId : undefined,
+      // Older invitations can play, but cannot prove who will receive private backups.
+      verifiedGm: this.gmCheck ? () => this.backupGm : undefined,
+      canEdit: () => this.phase === 'in' || this.phase === 'waiting',
+      online: id => !!this.seatConnection(id),
+      send: (id, msg) => this.sendBackground(id, msg),
+      savingData: () => this.saveData, congested: () => this.room.budget?.reduced ?? false,
+      changed: () => this.emit(),
+    });
     this.attachments = new ChatAttachments(opts.id, {
       gm: opts.gm,
       current: () => this.chat,
@@ -888,7 +853,7 @@ export class Session {
     this.opts.saveData = on;
     if (on) this.room.relay?.stop();
     if (on) this.capture?.pauseUpload();
-    this.backup?.reset();
+    this.files.backup?.reset();
     this.allowScreen = this.allowMusic = false;
     this.syncScreen();
     this.emit();
@@ -928,44 +893,16 @@ export class Session {
 
   // --- files and notes (N11) ---
 
-  private readonly filesHost: FilesHost | null = null;
-  readonly personal?: PersonalFiles;
-  readonly copies?: Copies;
-  /** A permanent player's page: its files are backed up to the GM. */
-  readonly backup?: Backup;
-  /** A permanent player's page whose personal link cannot check the GM: a new link turns the backup on. */
-  readonly backupNeedsLink: boolean = false;
-  /** The GM's page: it keeps the players' backups in the game folder. */
-  readonly backupHost?: BackupHost;
+  readonly files: TableFiles;
   /** The GM, while the connection this page proved to be theirs is here. */
   private get backupGm(): string | null {
     const gm = this.opts.gmId;
     const uuid = gm ? this.seatConnection(gm) : undefined;
     return gm && uuid && this.gmCheck && this.gmUuid === uuid ? uuid : null;
   }
-  private openedFiles = false;
-  get localFileScope() { return JSON.stringify([this.opts.room, this.opts.id]); }
-  waitingForStorage = false;
   private directory: SeatsMsg['seats'] = [];
 
-  // No permission prompts on admission. A new seat chooses storage in Files.
-  private openFiles(): void {
-    if (this.openedFiles || !this.copies || this.phase !== 'in') return;
-    this.openedFiles = true;
-    void this.personal?.restore();
-    void this.copies.start();
-  }
-
   get pickBoard() { return this.opts.gm?.pickBoard; }
-
-  get hasFiles(): boolean {
-    // An already admitted page keeps editing during a GM reconnect.
-    return !!this.filesHost || (!!this.personal && (this.phase === 'in' || (this.openedFiles && this.phase === 'waiting')));
-  }
-
-  get filesReachable(): boolean {
-    return this.hasFiles && !!(this.filesHost ?? this.personal?.host);
-  }
 
   private seats(): SeatsMsg['seats'] {
     if (!this.opts.gm) {
@@ -1002,7 +939,7 @@ export class Session {
   }
 
   copyRecipients() {
-    if (!this.hasFiles) return [];
+    if (!this.files.available) return [];
     const others = this.seats().filter(s => s.id !== this.opts.id);
     if (!this.opts.gm && this.opts.gmId) others.unshift({ id: this.opts.gmId, name: this.gmName === 'GM' ? 'GM' : this.gmName + ' (GM)' });
     return others.map(({ id, name }) => ({ id, name, online: !!this.seatConnection(id) }));
@@ -1010,19 +947,9 @@ export class Session {
 
   async sendCopy(name: string, recipients: string[]): Promise<void> {
     const people = this.copyRecipients();
-    if (!this.copies || !recipients.length || recipients.some(id => !people.some(p => p.id === id))) throw new FileProblem('denied');
-    const { blob } = await this.workspace.fileRead(name);
-    await this.copies.enqueue(name, blob, recipients);
-  }
-
-  readonly workspace = new FileWorkspace(() => this.localFiles(), () => this.emit(), (...names) => this.backup?.localChange(...names));
-
-  private localFiles() {
-    if (!this.hasFiles) throw new FileProblem('denied');
-    if (this.personal?.busy) throw new Error('Wait for the storage change to finish.');
-    const host = this.filesHost ?? this.personal?.host;
-    if (!host) throw new Error('Open Files and choose where to save files first.');
-    return { host, who: this.isGm ? GM_FILES : this.opts.id, gm: this.isGm };
+    if (!this.files.copies || !recipients.length || recipients.some(id => !people.some(p => p.id === id))) throw new FileProblem('denied');
+    const { blob } = await this.files.workspace.fileRead(name);
+    await this.files.copies.enqueue(name, blob, recipients);
   }
 
   /**
@@ -1033,7 +960,7 @@ export class Session {
     const item = this.attachments.find(itemId);
     const blob = this.attachments.blob(itemId);
     if (!item?.image || !blob) throw new FileProblem('missing');
-    return this.workspace.keepPicture(item.name, blob);
+    return this.files.workspace.keepPicture(item.name, blob);
   }
 
   /** GM: a board file from the GM's own files, waiting to be put on the board. `seq` goes up with each. */
@@ -1063,7 +990,7 @@ export class Session {
     this.boardLoad = null;
     this.emit();
     try {
-      const blob = imported ?? (await this.workspace.fileRead(name)).blob;
+      const blob = imported ?? (await this.files.workspace.fileRead(name)).blob;
       const text = await blob.text();
       if (period !== this.startedAt || this.readingBoard !== seq) return;
       this.boardLoad = { name, text, seq };
@@ -1748,7 +1675,6 @@ export class Session {
     this.saveLog = false;
     this.noLog = true;
     if (this.opts.guest || this.opts.watch) {
-      this.room.setAdmitted?.(false);
       void this.close();
     } else this.syncScreen();
     this.emit();
@@ -1782,7 +1708,7 @@ export class Session {
   /** Leave the call. A transport disconnect alone never announces End. */
   async close(): Promise<void> {
     if (this.phase === 'ended') return;
-    this.phase = 'ended';
+    this.setPhase('ended');
     this.dispose();
     this.emit();
     await this.room.leave();
@@ -1793,16 +1719,14 @@ export class Session {
     this.capture?.end();
     this.speech(new Set());
     this.delivery.reset();
-    this.copies?.stop();
-    this.backup?.stop();
-    this.backupHost?.stop();
+    this.files.stop();
     this.seatsOffline?.stop();
     this.peerHistory.clear();
     this.attachments.stop();
   }
 
   private reject(reason: 'removed' | 'denied' | 'declined'): void {
-    this.phase = reason;
+    this.setPhase(reason);
     this.dispose();
     void this.room.leave();
     this.emit();
@@ -1937,7 +1861,7 @@ export class Session {
   private syncPermanentPeers(): void {
     const seats = this.seatsOffline;
     if (!seats?.ready || this.gmPresent || (this.phase !== 'in' && this.phase !== 'waiting')) return;
-    this.phase = 'in';
+    this.setPhase('in');
     this.roster.set(this.opts.id, { id: this.opts.id, name: this.selfName, role: 'player' });
     for (const [id, entry] of this.roster) {
       if (id === this.opts.id || entry.guest) continue;
@@ -1946,7 +1870,6 @@ export class Session {
     for (const [id, peer] of seats.peers) {
       if (this.room.peers.get(id)?.uuid === peer.uuid) this.roster.set(id, { id, role: 'player', name: peer.name });
     }
-    this.openFiles();
     this.emit();
   }
 
@@ -2012,10 +1935,7 @@ export class Session {
     this.gmCheck?.tick(this.gmClaim);
     this.seatsOffline?.tick([...this.room.peers.keys()].filter(id => id.startsWith('p_')));
     if (this.awaitingEcho.size) this.checkEchoes(now);
-    this.openFiles();
-    this.copies?.tick();
-    this.backup?.tick();
-    this.backupHost?.tick();
+    this.files.tick();
     this.capture?.tick();
     if (this.opts.gm) {
       if (this.ticks % 2 === 0) this.sendRoster();
@@ -2062,14 +1982,8 @@ export class Session {
       return;
     }
     if (msg.t === 'backup' || msg.t === 'copy') {
-      if (!this.hasFiles || this.seatConnection(msg.from) !== uuid) return;
-      // Each side checks who it listens to: a player's page the GM it proved, the GM's page a seat of the game.
-      if (msg.t === 'backup') return this.backup ? this.backup.receive(uuid, msg) : this.backupHost?.receive(msg.from, msg);
-      if (msg.op === 'offer' && !this.filesReachable && !this.waitingForStorage) {
-        this.waitingForStorage = true;
-        this.emit();
-      }
-      return this.copies?.receive(msg);
+      if (this.seatConnection(msg.from) === uuid) this.files.receive(uuid, msg);
+      return;
     }
     if (this.isGm) return this.receiveAsGm(msg, uuid);
     if (msg.from === this.opts.gmId && this.gmUuid === uuid) this.receiveFromGm(msg, uuid);
@@ -2136,7 +2050,7 @@ export class Session {
     if (!admitted) {
       if (this.phase === 'in' && this.rosterUuid === uuid) {
         if (!this.isPermanentPlayer && msg.startedAt === null) return void this.close();
-        this.phase = 'waiting';
+        this.setPhase('waiting');
         this.emit();
       }
       return;
@@ -2188,11 +2102,9 @@ export class Session {
     this.roster.clear();
     for (const e of msg.people) this.roster.set(e.id, e);
     this.applyCaps();
-    this.phase = 'in';
-    if (this.opts.guest || this.opts.watch) this.room.setAdmitted?.(true);
+    this.setPhase('in');
     if (this.isPermanentPlayer && this.startedAt !== null) this.shareHistory(msg.from, uuid);
     this.tracks?.follow(msg, uuid);
-    this.openFiles();
     this.syncScreen();
     this.askBoard();
     // Recover a missed layer even when the map itself already arrived.
@@ -2205,8 +2117,7 @@ export class Session {
     if (msg.t === 'approval') {
       if (!this.opts.guest) return;
       if (this.phase === 'in' && msg.waiting && this.rosterUuid !== uuid) {
-        this.phase = 'waiting';
-        this.room.setAdmitted?.(false);
+        this.setPhase('waiting');
       }
       if (this.phase === 'waiting' && this.awaitingApproval !== msg.waiting) {
         this.awaitingApproval = msg.waiting;

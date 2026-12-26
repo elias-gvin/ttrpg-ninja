@@ -1,8 +1,8 @@
+import { FileProblem, errorText } from '../state/files';
 import { download } from './download';
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { CHAT_PAGE_SIZE, MAX_FILE_BYTES, MAX_TEXT, parseInput, sizeText, type ChatItem } from '../state/chat';
-import { FileProblem, type MediaState, type Session } from '../state/session';
-import { errorText } from '../state/files';
+import type { MediaState, Session } from '../state/session';
 import { TrashIcon } from './icons';
 import { splitLinks } from './links';
 import { usePanelWidth } from './Panel';
@@ -436,7 +436,7 @@ function ChatPanel({ session, draft, me, watch }: Props & { draft: ReturnType<ty
           {busy && <div className="dim small">Sending…</div>}
         </form>
       )}
-      {viewed?.image && <Lightbox key={viewed.id} it={viewed} media={session.mediaOf(viewed.id)} onRetry={() => session.openMedia(viewed.id)} onClose={() => { session.doneWith(viewed.id); setViewing(null); }} onKeep={session.hasFiles ? () => session.keepChatPicture(viewed.id) : undefined} />}
+      {viewed?.image && <Lightbox key={viewed.id} it={viewed} media={session.mediaOf(viewed.id)} onRetry={() => session.openMedia(viewed.id)} onClose={() => { session.doneWith(viewed.id); setViewing(null); }} onKeep={session.files.available ? () => session.keepChatPicture(viewed.id) : undefined} />}
     </aside>
   );
 }
