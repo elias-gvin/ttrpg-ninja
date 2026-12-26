@@ -9,7 +9,7 @@ import { features } from '../config';
 import { PRIORITIES, priority, type Priority } from '../rtc/bandwidth';
 import { MediaSettings } from './MediaSettings';
 import { NoBackup } from './FileSharing';
-import { BACKUP_FILES, BACKUP_MEGABYTES, backupLimit, backupOverview, type BackupSettings, type SeatBackup } from '../state/backup';
+import { BACKUP_FILES, BACKUP_MEGABYTES, backupLimit, backupOverview, cleanBackupSettings, type BackupSettings, type SeatBackup } from '../state/backup';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { gameFromFile, guestLink, newGame, newGuestKey, newPlayer, playerLink, REC, recordingLink, savesLog, type Game, type Player } from '../state/game';
 import { allowed, cleanName, freeName, GM_FILES, kindOf, limitFor, MAX_FILES } from '../state/files';
@@ -613,9 +613,8 @@ function Backups(p: { game: Game; store: Store; readOnly: boolean; onSave: SaveG
   }, [p.store, game.id]);
   const limit = backupLimit(game.backup);
   const change = (next: BackupSettings) => {
-    const backup = { ...game.backup, ...next };
-    if (!backup.off) delete backup.off;
-    void p.onSave({ ...game, backup });
+    // Only choices that differ from the defaults are written into the game file.
+    void p.onSave({ ...game, backup: cleanBackupSettings({ ...game.backup, ...next }) });
   };
   return <div className="gs-backups" data-backups>
     <b>Backups of players’ files</b>

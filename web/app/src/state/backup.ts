@@ -16,7 +16,7 @@ export interface Version extends FileEntry { hash: string }
 export interface Entry extends Version { state?: 'old' | 'gone'; since?: number }
 export interface Limit { bytes: number; files: number }
 /** Why the GM's page did not do what was asked. */
-type Refusal = 'off' | 'space' | 'changed' | 'failed';
+type Refusal = 'off' | 'space' | 'name' | 'changed' | 'failed';
 
 export type BackupBody = Block
   | { op: 'probe' }
@@ -84,7 +84,7 @@ export function validBackup(b: BackupBody): boolean {
     case 'saved': return isVersion(b.file);
     case 'drop': return typeof b.name === 'string' && allowed(b.name, false) && isHash(b.base);
     case 'no':
-      return ['off', 'space', 'changed', 'failed'].includes(b.why)
+      return ['off', 'space', 'name', 'changed', 'failed'].includes(b.why)
         && (b.name === undefined || (typeof b.name === 'string' && allowed(b.name, false)));
     case 'request':
       return isVersion(b.file) && isId(b.request) && (b.state === undefined || b.state === 'old' || b.state === 'gone');
@@ -259,7 +259,8 @@ export class BackupHost {
     const { name, hash, bytes, at } = m.file;
     // One file on a disk that ignores letter case: never two entries for it.
     const old = index.files.find(f => sameName(f.name, name));
-    if (old?.hash !== m.base || (old && old.name !== name)) return void this.send(seat, { op: 'no', why: 'changed', name });
+    if (old && old.name !== name) return void this.send(seat, { op: 'no', why: 'name', name });
+    if (old?.hash !== m.base) return void this.send(seat, { op: 'no', why: 'changed', name });
     const limit = backupLimit(this.io.settings());
     const used = index.files.reduce((n, f) => n + f.bytes, 0);
     if ((!old && index.files.length >= limit.files) || used - (old?.bytes ?? 0) + bytes > limit.bytes) {
@@ -329,8 +330,12 @@ export class Backup {
   bytes = 0;
   /** Files the backup does not take: their kind or their size. */
   skipped: string[] = [];
-  /** Files the GM had no room for, with the version that was refused. */
-  readonly refused = new Map<string, string>();
+  /**
+   * Files the GM's side did not take, with the version that was refused: `space`, no room
+   * left for the seat; `name`, the backup has this name in other letter case, and many
+   * disks hold only one of the two.
+   */
+  readonly refused = new Map<string, { hash: string; why: 'space' | 'name' }>();
   /** Files that differ here and in the backup, and neither side is known to be the newer one. */
   conflicts: Conflict[] = [];
   /** In the backup and not on this device. */
@@ -369,7 +374,10 @@ export class Backup {
   /** Low bandwidth mode: nothing goes up until the player says so. */
   get paused() { return this.io.savingData() && this.once <= Date.now(); }
   get busy() { return !!this.job || this.queue.length > 0; }
-  /** The backup has all of this device's files as they are now, by the last check. */
+  /**
+   * This device has a backup: it is on, the GM takes it, and it was complete at least once.
+   * What it lacks right now (a change on its way, a file left out) is in `status`.
+   */
   get covers() { return this.flags.on && !this.off && this.flags.last !== undefined; }
 
   private persist() {
@@ -399,6 +407,16 @@ export class Backup {
     this.error = this.status = '';
   }
   stop() { this.stopped = true; this.reset(); }
+  /**
+   * The files now live in another place: this is a new device as far as the backup goes.
+   * Without this, files that an empty new place does not have would count as deleted by
+   * their owner and leave the backup.
+   */
+  moved() {
+    this.reset();
+    this.scanAt = Infinity;
+    void this.bases.clear().catch(e => this.fail(e)).finally(() => { this.scanAt = 0; });
+  }
   /** "Back up now" in Low bandwidth mode, "Check now" otherwise. */
   now() {
     if (this.io.savingData()) this.once = Date.now() + 600_000;
@@ -493,7 +511,7 @@ export class Backup {
       const sent = this.pending?.file;
       this.pending = undefined;
       if (m.why === 'off') this.off = true;
-      else if (m.why === 'space' && sent && m.name === sent.name) this.refused.set(sent.name, sent.hash);
+      else if ((m.why === 'space' || m.why === 'name') && sent && m.name === sent.name) this.refused.set(sent.name, { hash: sent.hash, why: m.why });
       // Another device of this seat changed the backup: the next listing says what is there now.
       else if (m.why === 'changed') this.scanAt = 0;
       // The GM's folder did not take it. The next regular look tries again.
@@ -511,7 +529,7 @@ export class Backup {
       const { name, hash, state } = job.entry;
       const saved = job.then === 'replace' ? (await this.io.replace(name, blob), name) : await this.io.save(name, blob);
       // What the backup holds under this name is now known here too: a later change may replace it there.
-      if (!state && (job.then !== 'copy' || saved === name)) await this.bases.put(name, hash);
+      if (current() && !state && (job.then !== 'copy' || saved === name)) await this.bases.put(name, hash);
       // The player's answer is carried out: the question goes at once, not at the next look.
       if (job.then !== 'copy') this.conflicts = this.conflicts.filter(c => c.name !== name);
       this.status = 'Restored ' + saved;
@@ -601,13 +619,15 @@ export class Backup {
     for (const file of this.versions) {
       const theirs = live.find(f => f.name === file.name);
       const agreed = await this.bases.get(file.name);
+      // An agreement is written only about the files and the listing of this moment.
+      if (stale()) return;
       if (theirs?.hash === file.hash) {
         if (agreed !== file.hash) await this.bases.put(file.name, file.hash);
         continue;
       }
       // Only the exact version this device last saw in agreement is replaced without a question.
       if (theirs && agreed !== theirs.hash) { conflicts.push({ name: file.name, mine: file, theirs }); continue; }
-      if (this.refused.get(file.name) === file.hash) continue;
+      if (this.refused.get(file.name)?.hash === file.hash) continue;
       waiting++;
       next ??= { file, base: theirs?.hash };
     }
@@ -619,9 +639,9 @@ export class Backup {
     }
     for (const g of remote) {
       // The backup knows of the deletion: the agreement about that file is over.
-      if (g.state === 'gone' && !this.versions.some(v => v.name === g.name) && await this.bases.get(g.name) === g.hash) {
-        await this.bases.remove(g.name);
-      }
+      if (g.state !== 'gone' || this.versions.some(v => v.name === g.name) || await this.bases.get(g.name) !== g.hash) continue;
+      if (stale()) return;
+      await this.bases.remove(g.name);
     }
     if (stale()) return;
     this.conflicts = conflicts;
@@ -651,7 +671,11 @@ export class Backup {
     if (conflicts.length) {
       this.status = `${conflicts.length} ${conflicts.length === 1 ? 'file differs' : 'files differ'} from the backup. Choose which version to keep.`;
     } else if (this.refused.size) {
-      this.status = 'The backup is full. Not backed up: ' + [...this.refused.keys()].join(', ');
+      const names = (why: 'space' | 'name') => [...this.refused].filter(([, r]) => r.why === why).map(([name]) => name).join(', ');
+      this.status = [
+        names('space') && 'The backup is full. Not backed up: ' + names('space'),
+        names('name') && 'Not backed up, the backup has the same name in other capital letters: ' + names('name'),
+      ].filter(Boolean).join('. ');
     } else {
       this.once = 0;
       this.status = this.versions.length ? 'All your files are backed up.' : 'No files to back up yet.';

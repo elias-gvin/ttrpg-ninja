@@ -21,6 +21,8 @@ export class LocalData<T> {
   put(key: string, data: T) { return this.request(true, s => s.put(data, [this.scope, key])); }
   get(key: string): Promise<T | undefined> { return this.request(false, s => s.get([this.scope, key])); }
   remove(key: string) { return this.request(true, s => s.delete([this.scope, key])); }
+  /** Removes every record of this scope. */
+  clear() { return this.request(true, s => s.delete(IDBKeyRange.bound([this.scope], [this.scope, []]))); }
   list(): Promise<T[]> {
     return this.request(false, s => s.getAll(IDBKeyRange.bound([this.scope], [this.scope, []])));
   }

@@ -29,9 +29,9 @@ A permanent player’s files are copied to the GM’s game folder while the play
 The same place shows what the backup did:
 
 - **Last complete backup** is the last time the GM had all your files as they were.
-- A file that is too large, or not a note, picture or PDF, is not backed up and is named. So is a file the GM has no room for. By default the GM keeps up to 100 MB and 100 files for each seat.
+- A file that is too large, or not a note, picture or PDF, is not backed up and is named. So is a file the GM has no room for, and a file whose name the backup already has in other capital letters (`sheet.md` beside `Sheet.md`). By default the GM keeps up to 100 MB and 100 files for each seat.
 - **In Low bandwidth mode** nothing is sent until you choose **Back up now**.
-- **On a new device**, open your personal link, choose where your files live, and choose **Restore all my files**.
+- **On a new device**, open your personal link, choose where your files live, and choose **Restore all my files**. The same is offered after you choose another folder on the same device.
 - **A file you deleted** stays in the backup for 30 days. Open **Deleted files** to restore it.
 - **Earlier versions** keeps one version from before the last change of each file. **Restore the version from before the last change** brings it back as a separate file.
 - **A file that differs** here and in the backup is never decided for you. This happens when you changed it on two devices. Choose **Keep mine**, **Keep the other** or **Keep both**. The newer one is marked.

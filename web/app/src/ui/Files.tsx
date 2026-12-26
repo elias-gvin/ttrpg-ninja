@@ -94,7 +94,7 @@ interface FilesProps {
 }
 
 function storageChanged(session: Session) {
-  session.backup?.reset();
+  session.backup?.moved();
   shownOf.delete(session);
   seenFiles.delete(session);
   session.filesMadeHere.clear();

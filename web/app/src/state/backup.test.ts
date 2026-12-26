@@ -10,6 +10,7 @@ vi.mock('./localData', () => ({
     constructor() { super(); }
     put(key: string, value: string) { this.set(key, value); }
     remove(key: string) { this.delete(key); }
+    override async clear() { super.clear(); }
   },
 }));
 
@@ -203,6 +204,33 @@ describe('backup to the GM', () => {
     await phone.backup.keep('Sheet.md', 'mine');
     await phone.done();
     expect([await t.text('', 'Sheet.md'), await t.text('previous-versions', 'Sheet.md')]).toEqual(['phone wins', 'laptop wins']);
+  });
+
+  it('keeps the backup when the player moves their files to another, empty place', async () => {
+    const t = table();
+    const ann = t.device({ 'Sheet.md': 'one' });
+    await ann.done();
+    // Another folder is chosen: nothing is in it yet. Nothing was deleted by the player.
+    ann.disk.clear();
+    ann.backup.moved();
+    t.link.sent.length = 0;
+    ann.sit();
+    await until('offered back', () => ann.backup.missing.length === 1);
+    expect(t.link.sent.some(m => m.op === 'drop')).toBe(false);
+    expect(await t.text('', 'Sheet.md')).toBe('one');
+    expect(Object.keys(t.kept('deleted-files'))).toEqual([]);
+  });
+
+  it('names a file whose name the backup has in other capital letters, and leaves the backup as it is', async () => {
+    const t = table();
+    await t.device({ 'Sheet.md': 'one' }).done();
+    const phone = t.device({ 'sheet.md': 'typed on the phone' });
+    phone.sit();
+    await until('named', () => phone.backup.refused.has('sheet.md'));
+    await until('said', () => phone.backup.status.includes('other capital letters: sheet.md'));
+    expect(Object.keys(t.kept())).toEqual(['Sheet.md']);
+    expect(await t.text('', 'Sheet.md')).toBe('one');
+    expect(phone.texts()).toEqual({ 'sheet.md': 'typed on the phone' });
   });
 
   it('skips and names a file the GM has no room for, and goes on with the rest', async () => {
