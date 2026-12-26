@@ -174,6 +174,10 @@ What neither round led to a change for is in the next two sections.
 - **Transfer offers** stay in memory for 60 seconds after the last block. They hold a file reference, not a copy.
 - **Blocked storage** is checked for a room link only, not for a personal link or the GM’s page. Older hand-written `try`/`catch` storage code remains in `gmLive.ts`, `boardSaves.ts`, `tableClock.ts`, `seatPeers.ts`, `replicas.ts`, `CameraPictures.tsx` and `JoinScreen.tsx`.
 
+### Decisions behind the findings
+
+Seven of the GM’s decisions looked weak, unfinished or in conflict with each other. They are explained one by one, with examples, in [Decisions to review](open-decisions.md).
+
 ### Checks on the branch
 
 - `npm run verify`: 503 tests in 47 files passed and the build passed.

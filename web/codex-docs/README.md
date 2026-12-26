@@ -10,6 +10,8 @@ The [support backlog](wishes.md#documentation-and-support) includes the approved
 
 Peer sync is switched off. The plan that replaces it is [backup to the GM](wishes.md#file-backup-from-peer-sync-to-backup-to-the-gm) (F17), not yet built. Two-way sync between a player’s devices is parked (F18). A cloud drive as storage (F15) is open and export from browser storage (F16) is wanted.
 
+[Decisions to review](open-decisions.md) explains seven GM decisions that the review found weak or unfinished, each with an example and a place for the answer.
+
 The [review of c906c03](review-c906c03.md) covers the whole repository. It keeps the first findings, the correction against the GM's recorded decisions and the fixes made on `fix/review-c906c03`.
 
 The [20 December playtest](feedback-2026-12-20.ru.md) records the bugs and the twelve changes sent for testing. Interface scaling **U24** is deferred. Full board co-editing **G24** is parked. Matching Excalidraw to the local app theme **U30** is approved for implementation. See [the register](wishes.md#playtest-on-20-december-2026).
