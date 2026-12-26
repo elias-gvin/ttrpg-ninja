@@ -33,6 +33,8 @@ Each recommendation below is the reviewer’s. It is a proposal.
 
 **Recommendation.** B. It is what the code does after the fix. It only needs to be written down, so the next review does not read it as a contradiction.
 
+**Discussion, 26 December.** The GM asked what the reviewer would choose, and gave the reason for the checks: they come “not from distrust to people, but from fear that someone outside can join”. That reason gives a clearer rule than A or B: **a link is the way in, and a link can leak. The checks make sure that a leaked or forwarded link cannot be used to take another person’s place, the GM’s included. People who are in are trusted.** This is B with its reason. It also answers item 3, because spectator links are the ones most likely to leak. Not final until the GM confirms the wording.
+
 **Your answer:**
 
 ## 2. Feature flags are on
@@ -57,6 +59,13 @@ Each recommendation below is the reviewer’s. It is a proposal.
 
 **Recommendation.** Keep on what the group has used in a real session without trouble. Switch the rest off. If the answer is “all four are fine”, change the rule in the docs to match, so the rule and the site agree again.
 
+**Discussion, 26 December.** The GM wants to discuss. Two facts for that talk.
+
+- There is one `config.js` for both sites. A release copies the flags of the development site to the stable site as they are. So “on for now, to look at them” becomes “on for the real group” at the first release.
+- Only `adaptiveBitrate` can spoil a session for the whole table. `musicExtension` does nothing without the extension and an explicit share. `boardAnnotations` can at worst leave scribbles. `liveStreamReconfiguration` touches only OBS pages.
+
+Proposed rule: a flag may be on at the development site to be tried. Before a release, each flag that is on is either confirmed from a real session or switched off. The question to the GM: which of the four has run in a real session?
+
 **Your answer:**
 
 ## 3. Who is “the group”
@@ -70,9 +79,11 @@ Each recommendation below is the reviewer’s. It is a proposal.
 **What to decide.** Are guests and spectators trusted friends?
 
 - **A. Yes.** Then nothing changes. Say so in the docs, and do not post these links in public places.
-- **B. No.** Then guest, spectator and OBS links also carry the GM’s public key, and their pages ask for the same proof as personal links. Old links of these kinds would have to be sent again.
+- **B. No.** Then guest, spectator and OBS links also carry the GM’s public key, and their pages ask for the same proof as personal links.
 
 **Recommendation.** B, if spectator links ever leave the circle of friends. The key is public, so adding it costs nothing in secrecy. If every link stays among friends, A is enough.
+
+**Discussion, 26 December.** The GM agrees in general but does not want a unique link for each guest. B does not need that. The GM’s public key is the same for everybody, so it goes into the one shared guest link, the one spectator link and each OBS link. Guests still share one link, and the GM still approves each visit as today. Links copied before the change keep working without the check, like old personal links do. To get the check, the GM copies the links once more. The only real work is pasting the new addresses into OBS sources.
 
 **Your answer:**
 
@@ -80,9 +91,9 @@ Each recommendation below is the reviewer’s. It is a proposal.
 
 **In plain words.** The Linux music helper and the browser extension fetch their updates from the development site. The updates are signed with a key that is named after it.
 
-**Example.** One day there is a stable site for the real group. Their helper still updates itself from `develop.ttrpg-ninja.pages.dev`. A half-tested build, pushed there for an experiment, lands on their machines.
+**Example.** After the first release the real group installs the helper from the stable site. It still updates itself from `develop.ttrpg-ninja.pages.dev`. A half-tested build, pushed there for an experiment, lands on their machines.
 
-**Where it stands.** Correct for now, because no stable site exists. The addresses are in [`music-helper.py`](../app/public/linux/music-helper.py) and [`package-music.py`](../package-music.py). Nothing reminds anyone to change them.
+**Where it stands.** Harmless today. The [stable site](https://ttrpg-ninja.pages.dev/) is live, but it runs an old build, commit `2f30665`, 40 commits behind `develop`. That build has no helper and no extension download. The first release publishes both on the stable site, and from then on the example above is real. The addresses are in [`music-helper.py`](../app/public/linux/music-helper.py) and [`package-music.py`](../package-music.py). Nothing reminds anyone to change them.
 
 **What to decide.** Nothing now. Before the first stable release: a stable feed address and a stable signing key.
 
@@ -92,11 +103,11 @@ Each recommendation below is the reviewer’s. It is a proposal.
 
 ## 5. The release flow was never run
 
-**In plain words.** A release is designed to work like this: push a version tag, and GitHub moves `main` forward by itself. This has not run even once. There are no version tags, and `main` has no workflow files.
+**In plain words.** There are two sites. The development site follows the `develop` branch. The stable site follows the `main` branch. A release is designed to work like this: the GM puts a version tag such as `v1.0.0` on a tested commit of `develop` and pushes the tag. [GitHub Actions](../../.github/workflows/ci.yml) runs the checks and then moves `main` forward to that commit by itself. Cloudflare sees the new `main` and builds the stable site. This has not run even once. There are no version tags, and `main` has no workflow files.
 
-**Example.** On the evening of the first release the GM pushes `v1.0.0`. GitHub refuses the automatic push to `main`, because it would add a workflow file and the built-in token is usually not allowed to do that. The GM finds out at the worst moment.
+**Example.** On the evening of the first release the GM pushes `v1.0.0`. The checks pass. The last step pushes to `main`, and GitHub refuses it: the push would add the workflow file to `main`, and the built-in token is usually not allowed to add or change workflow files. The stable site stays on the old build. The GM finds out at the worst moment. The same can happen at any later release that changes the workflow file.
 
-**Where it stands.** Not rehearsed. The reviewer could not test it without pushing to a remote.
+**Where it stands.** Not rehearsed. The stable site still runs commit `2f30665` from before this flow existed. The reviewer could not test the flow without pushing to a remote.
 
 **What to decide.** When to rehearse it.
 
@@ -136,5 +147,13 @@ Each recommendation below is the reviewer’s. It is a proposal.
 - **C. Let players accept a new key.** A player’s page offers “Trust this GM anyway”. This is the weakest choice, because it is exactly what an impostor would ask for.
 
 **Recommendation.** A, together with B. Not C.
+
+**Discussion, 26 December.** The GM asked whether a password could solve this. The reviewer read the idea as: the GM types a password and the lost key comes back. It can work, with three costs.
+
+- The GM’s key is not the only one. Each seat has its own random key in the same file. If the file loses them, old links fail the seat check as well. So every key would have to be made from the password, which is a redesign of how invitations are made.
+- The GM’s public key is in every link. Anyone who holds a link can try passwords at home, as many as they like. A short password would make the game weaker than it is with a random key.
+- It is one more thing to remember for years, for a case that should happen once or never.
+
+The plain alternative costs less: back up the game folder, and after a disaster send new links, which takes a few minutes for a small group. The reviewer’s proposal stays A with B, and records “all keys from one recovery phrase” as a later wish if the GM wants it. If the GM meant something else, such as players typing a password to accept a new GM, that is choice C with a password and has the same weakness.
 
 **Your answer:**
