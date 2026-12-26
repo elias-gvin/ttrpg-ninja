@@ -839,7 +839,7 @@ div.file-options { display: flex; flex-direction: column; gap: 8px; }
 .gs .settings { margin: 0; padding-left: 0; padding-right: 0; min-width: 0; flex: 0 1 900px; }
 .gs-nav { position: sticky; top: 16px; flex: none; width: 210px; margin-top: 28px; display: flex; flex-direction: column; gap: 6px; }
 .gs-nav-top { text-align: left; padding: 5px 10px; font-weight: 600; }
-.gs-nav .report { margin-top: 14px; padding: 10px 10px 0; border-top: 1px solid var(--line); display: block; }
+.gs-nav .report { margin-top: 14px; padding: 10px 10px 0; border-top: 1px solid var(--line); flex-direction: column; align-items: flex-start; gap: 6px; }
 .gs-nav .report button { color: var(--accent); padding: 0; }
 .gs-mobile-report { display: none; }
 @media (max-width: 900px) {

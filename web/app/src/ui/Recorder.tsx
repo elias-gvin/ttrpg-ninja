@@ -195,8 +195,8 @@ function RecorderTable(p: {
       data-status={status}
       data-peers={shown.length}
     >
-      {phase === 'in' ? view : session.room.newerVersionSeen || session.room.olderVersionSeen
-        ? <p className="empty-line rec-note">{session.room.newerVersionSeen ? 'Refresh this OBS browser source to update.' : 'Ask the GM to reload the older table tab.'}</p>
+      {phase === 'in' ? view : session.room.versionMismatch
+        ? <p className="empty-line rec-note">{session.room.versionMismatch === 'newer-version' ? 'Refresh this OBS browser source to update.' : 'Ask the GM to refresh their table tab.'}</p>
         : session.gmRefused
         ? <p className="empty-line rec-note" data-gm-refused>This recording link cannot confirm the GM’s page. If this stays during a session, copy a new link from Game settings.</p>
         : <p className="empty-line rec-note">Recording link · waiting for the session</p>}

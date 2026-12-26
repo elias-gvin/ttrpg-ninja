@@ -1,12 +1,8 @@
-// Notes whose editor closed before their text was saved (review of N11): the GM's page was
-// away, did not answer, or the file had changed or gone in the game's folder. The text is
-// kept here for as long as the page is open, tried again every RETRY_MS while there is hope,
-// and handed back to the editor when the note is opened again. The browser asks before the
-// page is left while anything is kept here.
+// Keep unsaved drafts until the editor reopens or a retry succeeds.
 
 import type { FileEntry, FileError } from './files';
 
-/** A save that failed because the GM's page was away is tried again after this long. */
+/** Retry temporary storage failures after this delay. */
 export const RETRY_MS = 5000;
 /** Autosave this long after the last key (N11). */
 export const AUTOSAVE_MS = 1000;
@@ -35,12 +31,8 @@ export interface Unsaved {
   failed?: true;
 }
 
-/**
- * A failure worth trying again later: the GM's page away, slow or busy; or "denied" from a
- * GM's page that has just come back and not let this page in again yet (a page really
- * turned away leaves the table, and its tries with it).
- */
-export const passing = (code: FileError | undefined) => code === 'away' || code === 'timeout' || code === 'failed' || code === 'busy' || code === 'denied';
+/** Local storage may become writable again. */
+export const passing = (code: FileError | undefined) => code === 'failed' || code === 'denied';
 
 type Write = (name: string, text: string, base?: number) => Promise<FileEntry>;
 type Problem = (e: unknown) => FileError | undefined;

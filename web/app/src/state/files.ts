@@ -1,25 +1,14 @@
-// Shared file rules for the GM workspace, seat-local folders and legacy imports.
+// Shared file rules for the GM workspace and seat-local folders.
 // Each host applies the same name, size, content and conflict checks to its disk.
 
 import type { NoteVersions } from './noteVersions';
-import { MAX_IMAGE_BYTES, sizeText } from './chat';
+import { sizeText } from './chat';
 
-/** A note (Markdown) may be this large; a character sheet is a note like any other. */
-export const MAX_NOTE_BYTES = 200_000;
-/** A picture: the same limit as a chat picture, so it travels the same way. */
-export const MAX_PICTURE_BYTES = MAX_IMAGE_BYTES;
-/**
- * The GM's own board files and music never travel (the GM's page reads them from the
- * folder itself), so their limits only keep the app from reading something huge into memory.
- */
-export const MAX_BOARD_BYTES = 50_000_000;
-/**
- * A PDF (a rules summary, a handout). This is the most the GM's own page keeps; a PDF that
- * travels between a player's page and the GM's is held to MAX_SENT_BYTES as well, see there.
- */
+// Personal files, sent copies and GM backups all use the same byte limit.
+export const MAX_SHARED_BYTES = 10_000_000;
+// Only the GM's local collection supports larger PDFs, boards and music.
 export const MAX_PDF_BYTES = 20_000_000;
-/** Keep the existing limit across legacy imports and independent transfers. */
-export const MAX_SENT_BYTES = MAX_IMAGE_BYTES;
+export const MAX_BOARD_BYTES = 50_000_000;
 export const MAX_MUSIC_BYTES = 500_000_000;
 /** A fresh local collection must fit the largest per-seat backup. */
 export const MAX_FILES = 500;
@@ -64,52 +53,23 @@ export function typeOf(name: string): string {
   return 'application/octet-stream';
 }
 
-/** The largest file of a kind. */
-export function maxBytes(kind: FileKind): number {
-  return kind === 'note' ? MAX_NOTE_BYTES : kind === 'picture' ? MAX_PICTURE_BYTES : kind === 'pdf' ? MAX_PDF_BYTES : kind === 'board' ? MAX_BOARD_BYTES : MAX_MUSIC_BYTES;
+export function limitFor(kind: FileKind, gm: boolean): number {
+  if (!gm) return MAX_SHARED_BYTES;
+  if (kind === 'pdf') return MAX_PDF_BYTES;
+  if (kind === 'board') return MAX_BOARD_BYTES;
+  if (kind === 'music') return MAX_MUSIC_BYTES;
+  return MAX_SHARED_BYTES;
 }
-
-/** The largest file of a kind that travels between a player's page and the GM's (see MAX_SENT_BYTES). */
-export const sentMax = (kind: FileKind): number => Math.min(maxBytes(kind), MAX_SENT_BYTES);
-
-/** The largest file of a kind this person can keep in the app: the GM's own stay on disk, players can send any file they keep. */
-export const limitFor = (kind: FileKind, gm: boolean): number => (gm ? maxBytes(kind) : sentMax(kind));
 
 /** The kinds a person keeps in the app. */
 export const kindsFor = (gm: boolean): FileKind[] => (gm ? GM_KINDS : PLAYER_KINDS);
 /** The extensions a person may give their files, for a file dialog. */
 export const extsFor = (gm: boolean): string[] => kindsFor(gm).flatMap((k) => EXTS[k]);
 
-const KIND_WORD: Record<FileKind, string> = { picture: 'pictures', pdf: 'PDF', note: 'notes (.md)', board: 'boards', music: 'music' };
-/** The order the limits are told in: what people add most often first. */
-const TOLD: FileKind[] = ['picture', 'pdf', 'note', 'board', 'music'];
-
-/**
- * What a person may add and how large, in words made from the limits above (never typed by
- * hand): kinds with the same limit share one part. For a player: "pictures and PDF up to
- * 3.2 MB", "notes up to 200 kB". Shown wherever files are added, so nobody has to guess
- * (the GM, 2026-12-19: "it should be obvious for all users that cap is there").
- */
-export function limitsParts(gm: boolean): string[] {
-  const kinds = TOLD.filter((k) => kindsFor(gm).includes(k));
-  const groups: { max: number; kinds: FileKind[] }[] = [];
-  for (const k of kinds) {
-    const max = limitFor(k, gm);
-    const g = groups.find((x) => x.max === max);
-    if (g) g.kinds.push(k);
-    else groups.push({ max, kinds: [k] });
-  }
-  return groups.map((g) => {
-    const words = g.kinds.map((k) => KIND_WORD[k]);
-    const list = words.length === 1 ? words[0] : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
-    return `${list} up to ${sizeText(g.max)}`;
-  });
-}
-
-/** limitsParts() as one line: "Pictures and PDF up to 3.2 MB · notes up to 200 kB". */
 export function limitsLine(gm: boolean): string {
-  const line = limitsParts(gm).join(' · ');
-  return line.charAt(0).toUpperCase() + line.slice(1);
+  const max = sizeText(MAX_SHARED_BYTES);
+  if (!gm) return `Notes (.md), pictures and PDFs up to ${max} each`;
+  return `Notes (.md) and pictures up to ${max} · PDFs up to ${sizeText(MAX_PDF_BYTES)} · boards up to ${sizeText(MAX_BOARD_BYTES)} · music up to ${sizeText(MAX_MUSIC_BYTES)}`;
 }
 
 // Names Windows will not make a file of, whatever the extension ("con.md" cannot be saved);
@@ -177,33 +137,22 @@ export const validPerson = (p: unknown): p is string => typeof p === 'string' &&
 /** One file in a list: its name, size, and when it last changed on disk (ms). */
 export interface FileEntry { name: string; bytes: number; at: number }
 
-export function validEntry(v: unknown): v is FileEntry {
-  if (!v || typeof v !== 'object') return false;
-  const e = v as Record<string, unknown>;
-  return validName(e.name) && typeof e.bytes === 'number' && Number.isInteger(e.bytes) && e.bytes >= 0 && e.bytes <= MAX_MUSIC_BYTES
-    && typeof e.at === 'number' && Number.isFinite(e.at) && e.at >= 0;
-}
-
 /** Why a file request did not go through. The words are in errorText(). */
 export type FileError =
-  | 'name' | 'kind' | 'big' | 'full' | 'exists' | 'missing' | 'changed' | 'denied' | 'failed' | 'away' | 'timeout' | 'picture' | 'busy';
-export const FILE_ERRORS: readonly FileError[] = ['name', 'kind', 'big', 'full', 'exists', 'missing', 'changed', 'denied', 'failed', 'away', 'timeout', 'picture', 'busy'];
+  | 'name' | 'kind' | 'big' | 'full' | 'exists' | 'missing' | 'changed' | 'denied' | 'failed' | 'picture';
 
 export function errorText(e: FileError, name?: string): string {
   const it = name ? `“${name}”` : 'The file';
   switch (e) {
     case 'name': return 'That name cannot be used for a file.';
     case 'kind': return 'This kind of file cannot be kept here.';
-    case 'big': return `${it} is too large (${limitsParts(false).join(', ')}).`;
+    case 'big': return `${it} exceeds the ${sizeText(MAX_SHARED_BYTES)} file limit.`;
     case 'full': return `You have ${MAX_FILES} files, the most there can be. Delete one first.`;
     case 'exists': return name ? `There is already a file called ${it} (names that differ only in capital letters count as the same). Choose another name.` : 'There is already a file with that name. Choose another name.';
     case 'missing': return `${it} is not there any more.`;
     case 'changed': return `${it} was changed on disk since you opened it.`;
     case 'denied': return 'You cannot change these files here.';
-    case 'away': return 'Connect to the GM to import older files.';
-    case 'timeout': return "The GM's page did not answer. Try again.";
     case 'picture': return 'This is not a PNG, JPEG, WebP or GIF picture.';
-    case 'busy': return "The GM's page is still busy with your earlier requests. Try again in a moment.";
     default: return `${it} could not be saved or read.`;
   }
 }
@@ -264,7 +213,7 @@ async function isText(blob: Blob): Promise<boolean> {
   }
 }
 
-/** Session chooses the local owner. Remote legacy requests can only list and read. */
+/** Session chooses the local owner. */
 export class FilesHost {
   constructor(private readonly disk: FileDisk) {}
 
@@ -289,7 +238,7 @@ export class FilesHost {
           const got = await this.disk.read(person, req.name);
           if (!got) return fail('missing');
           // Music and boards are not sent anywhere; a note or picture over its limit (put there by hand) is not either.
-          if (!gm && got.entry.bytes > sentMax(kindOf(req.name)!)) return fail('big', got.entry);
+          if (!gm && got.entry.bytes > MAX_SHARED_BYTES) return fail('big', got.entry);
           return { ok: true, entry: got.entry, blob: got.blob };
         }
         case 'write': {

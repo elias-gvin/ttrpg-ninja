@@ -1,6 +1,6 @@
 import { writeBlob } from './fileIO';
 import { copyFile } from './storageCopy';
-import { kindOf, MAX_NOTE_BYTES, validName } from './files';
+import { kindOf, MAX_SHARED_BYTES, validName } from './files';
 
 const KEEP = 5;
 const INTERVAL = 5 * 60_000;
@@ -70,7 +70,7 @@ export class NoteVersions {
 
   async keep(original: Blob, force: boolean, now = Date.now()): Promise<void> {
     if (this.frozen) throw new Error('This note history is read-only here.');
-    if (!original.size || original.size > MAX_NOTE_BYTES) return;
+    if (!original.size || original.size > MAX_SHARED_BYTES) return;
     const versions = await this.list();
     if (!force && versions.length && now - versions[0].at < INTERVAL) return;
     const folder = await this.folder(true);

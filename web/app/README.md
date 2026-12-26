@@ -51,7 +51,7 @@ The checked-in configuration enables backup of players’ files to the GM, the o
 - [Room](src/rtc/room.ts) connects the SDK to the app. [Media](src/rtc/) handles devices and stream quality.
 - [Session](src/state/session.ts) coordinates the table. [Membership](src/state/membership.ts) tracks GM admission. The [roster settings module](src/state/rosterSettings.ts) lists the game settings shared with participants.
 - [Chat routing](src/state/chatRouting.ts) determines the audience. The [attachment handler](src/state/chatAttachments.ts) manages transfers, downloads and temporary image URLs.
-- [File workspace](src/state/fileWorkspace.ts) serializes local edits and copies. The [legacy importer](src/state/legacyFiles.ts) reads from the player's former folder on the GM's device.
+- [File workspace](src/state/fileWorkspace.ts) serializes local edits and copies.
 - [Board delivery](src/state/board.ts) tracks each viewer. [Board saves](src/state/boardSaves.ts) serializes folder writes and manages local recovery.
 - [Table](src/ui/Table.tsx) assembles the views. [Call media](src/ui/useCallMedia.ts), [microphone](src/ui/useMicrophone.ts), [settings](src/ui/useTableSettings.ts) and [controls](src/ui/TableControls.tsx) have separate lifecycles.
 

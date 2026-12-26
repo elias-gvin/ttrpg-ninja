@@ -8,6 +8,8 @@
 export const MERGE_MS = 700;
 /** ...and no more steps than this are kept (the oldest go first). */
 export const MAX_STEPS = 200;
+// Keep the former worst-case undo budget when editing a multi-megabyte note.
+const MAX_HISTORY_CHARS = 40_000_000;
 
 /**
  * Where two texts differ: the length of the part they start with alike, what was taken
@@ -61,7 +63,14 @@ export class TextHistory {
     const merge = this.open && single && at - this.last < this.mergeMs;
     if (!merge) {
       this.past.push(this.now);
-      if (this.past.length > this.cap) this.past.shift();
+      let chars = 0;
+      for (let i = this.past.length - 1; i >= 0; i--) {
+        chars += this.past[i].length;
+        if (this.past.length - i > this.cap || chars > MAX_HISTORY_CHARS) {
+          this.past.splice(0, i + 1);
+          break;
+        }
+      }
     }
     this.now = text;
     this.future = [];

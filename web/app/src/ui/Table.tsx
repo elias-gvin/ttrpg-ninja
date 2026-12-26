@@ -413,8 +413,8 @@ export function Table({ link, id, joined, onLeft, onMoved, onConflict, gmDraft, 
       </div>}
       {room.status === 'reconnecting' && <div className="banner">Connection to the room was lost. Reconnecting… People you already see stay connected.</div>}
       {room.status === 'failed' && <div className="banner bad">Could not reconnect to the room. <button className="quiet" onClick={() => location.reload()}>Reload</button></div>}
-      {room.olderVersionSeen && !room.newerVersionSeen && <div className="banner">An older tab can’t sync with this table. Ask whoever has it open to save drafts and reload that tab.</div>}
-      {room.newerVersionSeen && <div className="banner">This tab is out of date. Save drafts before reloading. <button className="quiet" onClick={() => location.reload()}>Reload to update</button></div>}
+      {room.versionMismatch === 'older-version' && <div className="banner">Someone is using an outdated version. Ask them to save their drafts and refresh their table tab.</div>}
+      {room.versionMismatch === 'newer-version' && <div className="banner">An update is available. Save your drafts before refreshing. <button className="quiet" onClick={() => location.reload()}>Refresh to update</button></div>}
       {session.gmRefused && <div className="banner bad" role="alert" data-gm-refused>The GM’s page could not be confirmed with your invitation. If this stays after the GM has joined, ask the GM for a new link.</div>}
       {!chatOpen && <ChatDeliveryNotice session={session} />}
       {session.isGm && !!session.joinRequests.length && (

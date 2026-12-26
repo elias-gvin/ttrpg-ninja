@@ -125,6 +125,14 @@ describe('direct copies', () => {
     expect(alice.declined).toEqual([]);
   });
 
+  it('delivers the last partial chunk of a 10 MB note', async () => {
+    const { alice, save } = pair();
+    const text = 'λ'.repeat(5_000_000);
+    await alice.enqueue('rules.md', new Blob([text]), ['p_b']);
+    await vi.waitFor(() => expect(alice.pending).toHaveLength(0), { timeout: 5000 });
+    expect(await save.mock.calls[0][1].text()).toBe(text);
+  });
+
   it('only resumes at the missing chunk after congestion', async () => {
     const { alice, link, save, packets } = pair();
     const clock = vi.spyOn(Date, 'now').mockReturnValue(100);
@@ -214,7 +222,7 @@ describe('direct copies', () => {
     const base = make<CopyMsg>('p_b', { t: 'copy', id: 'a'.repeat(20), op: 'ack' });
     for (const fields of [
       { id: '' }, { op: 'offer', bytes: 3, name: '../map.pdf' },
-      { op: 'offer', bytes: 200_001, name: 'note.md' }, { op: 'get', i: -1 },
+      { op: 'offer', bytes: 10_000_001, name: 'note.md' }, { op: 'get', i: -1 },
       { op: 'part', i: 0, data: '!!!!' }, { op: 'part', i: 0, data: 'a'.repeat(PART_CHARS + 4) },
     ]) expect(parse({ ...base, ...fields }).ok).toBe(false);
   });

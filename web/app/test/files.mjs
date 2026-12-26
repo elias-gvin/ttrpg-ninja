@@ -209,7 +209,6 @@ const board = (page) => page.evaluate(() => {
 });
 
 let gm, ann, bob, eye, gus;
-let annId;
 try {
   gm = await open('gm', `${BASE}#store=test&fake=1&auto=1`, false);
   await view(gm);
@@ -226,7 +225,6 @@ try {
     }
     const annLink = await playerLinkOf('Ann');
     const bobLink = await playerLinkOf('Bob');
-    annId = new URLSearchParams(new URL(annLink).hash.slice(1)).get('id');
     const guestUrl = await attr(gm, '[data-guest=guest] [data-link]', 'data-link');
     const watchUrl = await attr(gm, '[data-guest=watch] [data-link]', 'data-link');
     await showTable();
@@ -352,7 +350,7 @@ try {
   await check('the limits are told before a file is picked; too big or the wrong kind is said, naming the file (the GM, 2026-12-19)', async () => {
     await until('Ann\'s list', async () => (await listed(ann)) !== null, 10000);
     const limits = (await text(ann, '[data-files-limits]')).trim();
-    if (!limits.includes('PDF up to 3.2 MB') || !limits.includes('200 kB')) throw new Error('limits under "Add files": ' + limits);
+    if (!limits.includes('Notes (.md), pictures and PDFs up to 10 MB each')) throw new Error('limits under "Add files": ' + limits);
     if (await has(ann, '[data-files-dropzone]')) throw new Error('permanent drop area duplicates the limits');
     await click(ann, '.files-limits summary');
     await until('limits visible on request', () => has(ann, '.files-limits[open] [data-files-limits]'), 3000);
@@ -376,10 +374,10 @@ try {
     await until('the drop overlay', () => has(ann, '[data-files-drop-limits]'), 3000);
     const over = (await text(ann, '[data-files-drop-limits]')).trim();
     if (over !== limits) throw new Error('overlay: ' + over);
-    await dropFile(ann, 'Big rules.pdf', 'bytes', 3_300_000);
+    await dropFile(ann, 'Big rules.pdf', 'bytes', 10_100_000);
     await until('Ann is told it is too big', async () => (await text(ann, '[data-files-note]')).includes('Big rules.pdf'), 5000);
     const big = (await text(ann, '[data-files-note]')).trim();
-    if (!big.includes('3.3 MB') || !big.includes('3.2 MB')) throw new Error('too big message: ' + big);
+    if (!big.includes('10.1 MB') || !big.includes('10 MB')) throw new Error('too big message: ' + big);
     if ((await listed(ann)).includes('Big rules.pdf')) throw new Error('a too big PDF was kept');
     await dropFile(ann, 'Letter.docx', 'bytes', 1000);
     await until('Ann is told the kind cannot be kept', async () => (await text(ann, '[data-files-note]')).includes('Letter.docx'), 5000);
@@ -522,32 +520,6 @@ try {
     gm = await open('gm', `${BASE}#store=test&fake=1&auto=1`, false);
     await view(gm);
     await until('the GM resumes', async () => (await phase(gm)) === 'in' && !await has(ann, '[data-gm-away]'), 60000);
-  });
-
-  await check('Ann imports a legacy GM-hosted note and edits her own copy independently', async () => {
-    await click(ann, '[data-act=file-back]');
-    await until('Ann’s list available', async () => (await listed(ann))?.includes('Sheet.md'));
-    await gm.evaluate(async (id) => {
-      const root = await navigator.storage.getDirectory();
-      const games = await (await root.getDirectoryHandle('table-test')).getDirectoryHandle('games');
-      const { value: game } = await games.values().next();
-      const files = await game.getDirectoryHandle('files', { create: true });
-      const legacy = await files.getDirectoryHandle(id, { create: true });
-      const out = await (await legacy.getFileHandle('Old.md', { create: true })).createWritable();
-      await out.write('Legacy note');
-      await out.close();
-    }, annId);
-    await click(ann, '[data-act=file-settings]');
-    await until('advanced settings', () => has(ann, '[data-files-advanced] summary'));
-    await click(ann, '[data-files-advanced] summary');
-    await until('legacy import', () => has(ann, '[data-act=files-legacy]'));
-    await click(ann, '[data-act=files-legacy]');
-    await until('available legacy note', () => has(ann, '[data-import-file="Old.md"]'));
-    await click(ann, '[data-import-file="Old.md"]');
-    await until('imported note on disk', async () => Object.values(await folderFiles(ann, '/Old.md')).includes('Legacy note'));
-    await openFiles(ann);
-    await changeLocalNote(ann, 'Old.md', 'Edited locally');
-    if (!Object.values(await folderFiles(gm, `files/${annId}/Old.md`)).includes('Legacy note')) throw new Error('legacy original was changed');
   });
 
   await check('GM queues an independent copy to offline Bob, reloads and delivers it once', async () => {

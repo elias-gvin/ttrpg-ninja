@@ -1,5 +1,5 @@
 import { randomId } from '../protocol/link';
-import { allowed, GM_FILES, kindOf, sentMax, typeOf, validPerson } from './files';
+import { allowed, GM_FILES, MAX_SHARED_BYTES, typeOf, validPerson } from './files';
 
 export interface PendingCopy {
   id: string;
@@ -49,7 +49,7 @@ export class CopyQueue {
 
   async enqueue(name: string, blob: Blob, recipients: string[]): Promise<void> {
     if (!allowed(name, false)) throw new Error('Send a Markdown note, picture or PDF.');
-    if (blob.size > sentMax(kindOf(name)!)) throw new Error('This file is too large to send.');
+    if (blob.size > MAX_SHARED_BYTES) throw new Error('This file is too large to send.');
     const people = [...new Set(recipients)];
     if (!people.length || people.some(id => !validPerson(id) || (id !== GM_FILES && !/^(p|gm)_.+/.test(id)))) {
       throw new Error('Choose a permanent player or the GM.');

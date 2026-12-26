@@ -6,7 +6,7 @@
 // Both sides talk only over the connection the session checked: the player's page with the
 // GM it proved, the GM's page with a seat of the game.
 
-import { MAX_FILES, MAX_LISTED, allowed, kindOf, sameName, sentMax, type FileEntry } from './files';
+import { MAX_FILES, MAX_LISTED, MAX_SHARED_BYTES, allowed, sameName, type FileEntry } from './files';
 import type { BackupArea, BackupFolder } from './backupFolder';
 import { BackupChannel, PAGE } from './backupChannel';
 import { compareFiles, emptyComparison, listing, type Conflict } from './backupPlan';
@@ -34,24 +34,22 @@ export type BackupControl =
   | { op: 'restore'; file: Version; token: string };
 export type BackupBody = Block | (BackupControl & { call: string });
 
-/** What the GM may choose per game. Absent: backups are taken, 100 MB and 100 files per seat. */
-export interface BackupSettings { off?: true; megabytes?: number; files?: number }
+/** What the GM may choose per game. By default each seat gets 100 MB. */
+export interface BackupSettings { off?: true; megabytes?: number }
 export const BACKUP_MEGABYTES = [50, 100, 250, 500, 1000];
-export const BACKUP_FILES = [100, 250, MAX_FILES];
 export function backupLimit(s?: BackupSettings): Limit {
   return {
     bytes: (BACKUP_MEGABYTES.includes(s?.megabytes ?? 0) ? s!.megabytes! : 100) * 1_000_000,
-    files: BACKUP_FILES.includes(s?.files ?? 0) ? s!.files! : 100,
+    files: MAX_FILES,
   };
 }
 /** A game file edited by hand keeps only choices the app offers. */
 export function cleanBackupSettings(s: unknown): BackupSettings | undefined {
   if (!s || typeof s !== 'object') return undefined;
-  const { off, megabytes, files } = s as BackupSettings;
+  const { off, megabytes } = s as BackupSettings;
   const out: BackupSettings = {};
   if (off === true) out.off = true;
   if (BACKUP_MEGABYTES.includes(megabytes ?? 0)) out.megabytes = megabytes;
-  if (BACKUP_FILES.includes(files ?? 0)) out.files = files;
   return Object.keys(out).length ? out : undefined;
 }
 
@@ -67,7 +65,7 @@ const isId = (x: unknown) => typeof x === 'string' && x.length === 36;
 /** The backup takes what one person may send another: notes, pictures and PDFs up to the sending size. */
 function eligible(f: FileEntry) {
   return !!f && typeof f === 'object' && typeof f.name === 'string' && allowed(f.name, false)
-    && Number.isSafeInteger(f.bytes) && f.bytes >= 0 && f.bytes <= sentMax(kindOf(f.name)!)
+    && Number.isSafeInteger(f.bytes) && f.bytes >= 0 && f.bytes <= MAX_SHARED_BYTES
     && Number.isSafeInteger(f.at) && f.at >= 0;
 }
 const isVersion = (f: Version, keys = 4) => eligible(f) && isHash(f.hash) && Object.keys(f).length === keys;

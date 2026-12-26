@@ -1,9 +1,8 @@
 import { AddingFiles, type Adding } from './addingFiles';
 import { UnsavedNotes } from './unsaved';
-import type { LegacyFiles } from './legacyFiles';
 import { imageExtension, sizeText } from './chat';
 import {
-  allowed, cleanName, errorText, freeName, kindOf, kindsFor, limitFor, MAX_NOTE_BYTES, sentMax, typeOf, validName,
+  allowed, cleanName, errorText, freeName, kindOf, kindsFor, limitFor, MAX_SHARED_BYTES, typeOf, validName,
   type FileEntry, type FileError, type FileReq, type FileResult, type FilesHost,
 } from './files';
 
@@ -33,8 +32,6 @@ export class FileWorkspace {
   );
   readonly uploads = new AddingFiles((name, blob) => this.fileWrite(name, blob), fileMessage);
   private preparing = 0;
-  importing = false;
-  importStatus = '';
   private listing = 0;
   private seen?: Set<string>;
   files: FileEntry[] | null = null;
@@ -43,6 +40,7 @@ export class FileWorkspace {
   listError = '';
   rejected = '';
   lastCopy = '';
+  private copyTimer?: ReturnType<typeof setTimeout>;
   location = 0;
   incoming = 0;
   pictures = 0;
@@ -55,7 +53,7 @@ export class FileWorkspace {
 
   get storageBlocked() {
     return this.unsaved.notes.size ? 'Save your changes before switching storage.'
-      : this.importing || this.preparing || this.uploads.rows.length ? 'Finish adding files or dismiss failed imports in Files first.' : '';
+      : this.preparing || this.uploads.rows.length ? 'Finish adding files or dismiss failed imports in Files first.' : '';
   }
 
   resetLocation() {
@@ -65,7 +63,8 @@ export class FileWorkspace {
     this.more = 0;
     this.seen = undefined;
     this.uploads.arrived = new Set();
-    this.importStatus = this.rejected = this.listError = this.historyWarning = this.lastCopy = '';
+    clearTimeout(this.copyTimer);
+    this.rejected = this.listError = this.historyWarning = this.lastCopy = '';
     this.changed();
   }
 
@@ -115,8 +114,9 @@ export class FileWorkspace {
         try {
           if (kind === 'picture') {
             ({ blob, name } = await prepareFilePicture(file));
-          } else if (kind === 'note' && file.size > MAX_NOTE_BYTES) throw new Error(errorText('big', raw));
-          else if (file.size > limitFor(kind, isGm)) throw new Error(`“${raw}” is ${sizeText(file.size)}; ${kind === 'pdf' ? 'PDFs' : 'files like this'} can be up to ${sizeText(limitFor(kind, isGm))}.`);
+          } else if (file.size > limitFor(kind, isGm)) {
+            throw new Error(`“${raw}” is ${sizeText(file.size)}. The limit is ${sizeText(limitFor(kind, isGm))}.`);
+          }
         } catch (e) {
           said.push((e as Error).message);
           continue;
@@ -133,30 +133,6 @@ export class FileWorkspace {
       this.rejected = fileMessage(e);
     } finally {
       this.preparing--;
-      this.changed();
-    }
-  }
-
-  async importLegacy(name: string, source: Pick<LegacyFiles, 'request'>) {
-    if (this.importing) throw new FileProblem('busy');
-    if (!allowed(name, false)) throw new FileProblem('kind');
-    const { host } = this.folder();
-    this.importing = true;
-    this.importStatus = '';
-    this.changed();
-    try {
-      const r = await source.request({ op: 'read', name });
-      if (!r.ok) throw new FileProblem(r.error);
-      if (!r.blob) throw new FileProblem('failed');
-      if (this.folder().host !== host) throw new Error('Storage changed. Select the file again.');
-      const saved = await this.saveCopy(name, r.blob);
-      this.importStatus = `Saved a copy as “${saved.name}”.`;
-      return saved;
-    } catch (e) {
-      this.importStatus = fileMessage(e, name);
-      throw e;
-    } finally {
-      this.importing = false;
       this.changed();
     }
   }
@@ -260,7 +236,14 @@ export class FileWorkspace {
 
   async receive(name: string, blob: Blob, sent = false) {
     const saved = await this.saveCopy(name, blob);
-    if (sent) this.lastCopy = saved.name;
+    if (sent) {
+      this.lastCopy = saved.name;
+      clearTimeout(this.copyTimer);
+      this.copyTimer = setTimeout(() => {
+        this.lastCopy = '';
+        this.changed();
+      }, 5000);
+    }
     this.incoming++;
     this.changed();
     return saved.name;
@@ -288,7 +271,7 @@ export class FileWorkspace {
 
   /** New file only. Verify the bytes on disk before acknowledging receipt. */
   private async writeCopy({ host, who, gm }: Folder, name: string, blob: Blob): Promise<FileEntry> {
-    if (!allowed(name, false) || blob.size > sentMax(kindOf(name)!)) throw new FileProblem('denied');
+    if (!allowed(name, false) || blob.size > MAX_SHARED_BYTES) throw new FileProblem('denied');
     const serve = (req: FileReq) => host.serve(who, gm, req, blob);
     const list = await serve({ op: 'list' });
     if (!list.ok) throw new FileProblem(list.error);

@@ -45,12 +45,15 @@ export function MediaSettings({ session, watch }: { session: Session | null; wat
             <option value="low">Low</option><option value="balanced">Balanced</option><option value="high">High</option>
           </select>
         </label>)}
-      {!watch && features.adaptiveBitrate && <label>Total upload budget
-        <select data-set="upload-budget" value={upload(prefs.uploadKbps) ?? ''} onChange={e => save({uploadKbps:Number(e.target.value) || undefined})}>
-          <option value="">No limit</option>
-          {UPLOAD_CHOICES.map(n => <option key={n} value={n}>{n/1000} Mbps</option>)}
-        </select>
-      </label>}
+      {!watch && features.adaptiveBitrate && <>
+        <label>Maximum upload speed
+          <select data-set="upload-budget" value={upload(prefs.uploadKbps) ?? ''} onChange={e => save({uploadKbps:Number(e.target.value) || undefined})}>
+            <option value="">No limit (default)</option>
+            {UPLOAD_CHOICES.map(n => <option key={n} value={n}>{n/1000} Mbps</option>)}
+          </select>
+        </label>
+        <small>Limits outgoing video from this device across all viewers. Set a limit if your connection struggles during calls.</small>
+      </>}
     </details>
     {session && <Network session={session} watch={watch} />}
     {!watch && features.browserRecording && <div className="file-options media-options">

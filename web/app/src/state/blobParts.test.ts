@@ -17,7 +17,7 @@ it('reassembles out-of-order pieces and ignores duplicates and inconsistent coun
   expect(await incoming.finish('text/plain').text()).toBe(await blob.text());
 });
 
-it('rejects a complete set with the wrong byte count and accepts an empty legacy file', () => {
+it('rejects a complete set with the wrong byte count and accepts an empty file', () => {
   const incoming = new BlobParts(2);
   incoming.add({ i: 0, n: 1, data: btoa('x') });
   expect(() => incoming.finish('text/plain')).toThrow('Incomplete file');

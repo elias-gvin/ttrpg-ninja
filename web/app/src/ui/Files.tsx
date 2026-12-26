@@ -1,10 +1,10 @@
 // The GM uses the workspace. Each permanent player has a separate local folder.
-import { BackupNotice, BackupOptions, ImportFiles, LocationChoice, Outbox, SendCopy } from './FileSharing';
+import { BackupNotice, BackupOptions, LocationChoice, Outbox, SendCopy } from './FileSharing';
 import type { NoteVersion } from '../state/noteVersions';
 import { prepareFilePicture } from './filePicture';
 import { download } from './download';
 import { Fragment, useCallback, useDeferredValue, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { cleanName, errorText, extsFor, allowed, sentMax, kindOf, limitsLine, MAX_NOTE_BYTES, sameName, typeOf, type FileEntry, type FileError, type FileKind } from '../state/files';
+import { cleanName, errorText, extsFor, allowed, kindOf, limitsLine, MAX_SHARED_BYTES, sameName, typeOf, type FileEntry, type FileError, type FileKind } from '../state/files';
 import { sizeText } from '../state/chat';
 import { fileMessage as words, type FileWorkspace } from '../state/fileWorkspace';
 import type { Adding } from '../state/addingFiles';
@@ -89,10 +89,7 @@ export function PlayerFileSettings({ session, expanded }: { session: Session; ex
     {error && <span role="alert">{error}</span>}
     {(change || !storage.host) && <LocationChoice session={session} storage={storage} done={() => setChange(false)} />}
     {blocked && <small>{blocked}</small>}
-    {storage.host && !change && <>
-      <BackupOptions session={session} />
-      <ImportFiles session={session} />
-    </>}
+    {storage.host && !change && <BackupOptions session={session} />}
   </details>;
 }
 
@@ -195,8 +192,6 @@ function FilesPanel({ session, size, onSize, onClose, onSettings }: FilesProps) 
 
   /** What may be added and how large, made from the real limits (the GM, 2026-12-19: the cap must be obvious before picking a file). */
   const limits = limitsLine(isGm);
-  /** The same words, each part kept on one line ("200 kB" never split from its number). */
-  const limitsShown = limits.split(' · ').map((part, i) => <Fragment key={i}>{i > 0 && ' · '}<span className="nowrap">{part}</span></Fragment>);
   const limitsTitle = `${limits}. A bigger picture is made smaller to fit; a GIF cannot be.`;
   const going = (a: Adding) => (a.failed
     ? <span className="files-sub bad-text">⚠ Not added: {a.failed}</span>
@@ -244,7 +239,7 @@ function FilesPanel({ session, size, onSize, onClose, onSettings }: FilesProps) 
           </button>
           {reachable && (
             <>
-              {allowed(f.name, false) && f.bytes <= sentMax(kind) && hasRecipients && (
+              {allowed(f.name, false) && f.bytes <= MAX_SHARED_BYTES && hasRecipients && (
                 <button className="files-act" data-act="file-send-copy" disabled={kept || opened?.name === f.name}
                   title={kept || opened?.name === f.name ? 'Save and close this file before sending' : 'Send a copy'}
                   aria-label={`Send a copy of ${f.name}`} onClick={() => setSharing(sharing === f.name ? undefined : f.name)}>Send a copy</button>
@@ -319,7 +314,7 @@ function FilesPanel({ session, size, onSize, onClose, onSettings }: FilesProps) 
       </div>
       <details className="files-limits small dim">
         <summary>File limits</summary>
-        <span data-files-limits title={limitsTitle}>{limitsShown}</span>
+        <span data-files-limits title={limitsTitle}>{limits}</span>
       </details>
       {naming !== null && (
         <form className="files-name" onSubmit={(e) => { e.preventDefault(); void createNote(naming); }}>
@@ -409,7 +404,7 @@ function FilesPanel({ session, size, onSize, onClose, onSettings }: FilesProps) 
       onDrop={onDrop}
     >
       {!wide && handle}
-      {dropping && <div className="chat-drop">📎 Drop to add to your files<span className="small" data-files-drop-limits>{limitsShown}</span></div>}
+      {dropping && <div className="chat-drop">📎 Drop to add to your files<span className="small" data-files-drop-limits>{limits}</span></div>}
       <div className="chat-head files-head">
         <b>Files</b>
         <span className="grow" />
@@ -499,7 +494,7 @@ function Opened({ workspace, entry, wide, leaving, onWide, onBack, onMoved, onDr
     };
   }, [workspace, entry.name, kind, n, unsaved]);
 
-  const what = kind === 'note' ? (wide ? 'typed on the left, shown formatted on the right' : 'saved by itself as you write')
+  const what = kind === 'note' ? 'Saved automatically as you write'
     : kind === 'pdf' ? 'a PDF can be read here, not changed'
     : kind === 'picture' ? 'click it to see it large'
     : '';
@@ -609,7 +604,9 @@ function NoteEditor({ workspace, name, text: fileText, at, kept, wide, leaving, 
 }) {
   const first = kept?.text ?? fileText;
   const [text, setText] = useState(first);
-  const shown = useDeferredValue(text);
+  // A second copy of a long note makes the browser lay out megabytes on every key.
+  const split = wide && text.length <= MAX_FORMATTED;
+  const shown = useDeferredValue(split ? text : '');
   const [preview, setPreview] = useState(false);
   const stuck = kept?.stuck === 'changed' || kept?.stuck === 'missing' || kept?.stuck === 'exists' ? kept.stuck : null;
   const [save, setSave] = useState<SaveState>(stuck ? 'conflict' : first === fileText ? 'saved' : 'dirty');
@@ -684,11 +681,11 @@ function NoteEditor({ workspace, name, text: fileText, at, kept, wide, leaving, 
     if (l.text === l.saved && !force) return;
     if (l.conflict && !force) return;
     const blob = new Blob([l.text], { type: 'text/plain' });
-    if (blob.size > MAX_NOTE_BYTES) {
+    if (blob.size > MAX_SHARED_BYTES) {
       if (!l.gone) {
         setSave('error');
         setRetryAt(undefined);
-        setProblem(`This note is ${sizeText(blob.size)}; notes can be up to ${sizeText(MAX_NOTE_BYTES)}. It is not saved until it is shorter.`);
+        setProblem(`This note is ${sizeText(blob.size)}. Notes can be up to ${sizeText(MAX_SHARED_BYTES)}. It is not saved until it is shorter.`);
         failed(true);
       }
       return;
@@ -896,10 +893,11 @@ function NoteEditor({ workspace, name, text: fileText, at, kept, wide, leaving, 
       placeholder={'# Title\n\nWrite in Markdown: **bold**, *italic*, - lists, [links](https://…)'}
     />
   );
+  const editor = !split && preview ? <Markdown text={text} /> : area;
   return (
     <>
       <div className="files-tools files-edit-tools">
-        {!wide && <button className={'quiet' + (preview ? ' on' : '')} data-act="file-preview" aria-pressed={preview} onClick={() => setPreview(!preview)}>{preview ? '✎ Edit' : '👁 Read'}</button>}
+        {!split && <button className={'quiet' + (preview ? ' on' : '')} data-act="file-preview" aria-pressed={preview} onClick={() => setPreview(!preview)}>{preview ? '✎ Edit' : '👁 Read'}</button>}
         <button className="files-step" data-act="file-undo" title="Undo (Ctrl+Z)" aria-label="Undo" disabled={!history.canUndo} onClick={() => step(true)}>↶</button>
         <button className="files-step" data-act="file-redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled={!history.canRedo} onClick={() => step(false)}>↷</button>
         <button className="quiet" data-act="file-versions" disabled={save !== 'saved'} aria-expanded={!!versions} onClick={() => void showVersions()}>Versions</button>
@@ -949,9 +947,7 @@ function NoteEditor({ workspace, name, text: fileText, at, kept, wide, leaving, 
         </form>
       )}
       {problem && save !== 'error' && <div className="chat-note files-note" data-files-note>{problem}</div>}
-      {wide
-        ? <div className="files-split">{area}<Markdown text={shown} /></div>
-        : preview ? <Markdown text={text} /> : area}
+      {wide ? <div className="files-split">{editor}{split && <Markdown text={shown} />}</div> : editor}
     </>
   );
 }

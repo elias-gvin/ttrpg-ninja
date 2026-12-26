@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { make, type HelloMsg, type PingMsg } from '../protocol/messages';
+import { make, PROTOCOL, type HelloMsg, type PingMsg } from '../protocol/messages';
 import { recWant } from '../protocol/link';
 import { prepareAccess } from '../state/access';
 import { newGame, newPlayer } from '../state/game';
@@ -100,6 +100,32 @@ it('updates mic and screen audio without video, leaves stereo music alone and re
   room.setCaps('high', new Set());
   expect([mic.rate(), screen.rate(), music.rate()]).toEqual([undefined, 64000, 128000]);
   expect(music.changes).not.toHaveBeenCalled();
+});
+
+it('tracks incompatible connections separately through reload, disconnect and timeout', async () => {
+  const room = new Room(opts);
+  await room.join(stream(), { mic: true, cam: false });
+  const ping = (uuid: string, v: number) => event('dataReceived', { uuid, data: { app: 'table', t: 'ping', from: 'gm', v } });
+  event('videoaddedtoroom', { streamID: 'gm', uuid });
+  ping(uuid, PROTOCOL - 1);
+  ping('other', PROTOCOL + 1);
+  expect(room.versionMismatch).toBe('newer-version');
+  event('peerDisconnected', { uuid: 'other', type: 'publisher' });
+  expect(room.versionMismatch).toBe('older-version');
+  event('videoaddedtoroom', { streamID: 'gm', uuid: 'new' });
+  expect(room.versionMismatch).toBeUndefined();
+  ping('new', PROTOCOL - 1);
+  ping('new', PROTOCOL);
+  expect(room.versionMismatch).toBeUndefined();
+  ping('silent', PROTOCOL - 1);
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + LOST_AFTER_MS + 1);
+  try {
+    (room as unknown as { tick(): void }).tick();
+    expect(room.versionMismatch).toBeUndefined();
+  } finally {
+    clock.mockRestore();
+    await room.leave();
+  }
 });
 
 describe('waiting room media', () => {
@@ -441,7 +467,7 @@ it.each(['normal', 'lost release', 'lost receipt', 'timeout', 'other host', 'wro
     await laptop.switchHere();
     event('dataChannelOpen', { uuid: 'desk' });
     if (scenario === 'old publisher' || scenario === 'old viewer') {
-      if (scenario === 'old viewer') expect(desk.olderVersionSeen).toBe(true);
+      if (scenario === 'old viewer') expect(desk.versionMismatch).toBe('older-version');
       else {
         expect(laptop.seatStatus).toBe('incompatible');
         await laptop.retrySeat();

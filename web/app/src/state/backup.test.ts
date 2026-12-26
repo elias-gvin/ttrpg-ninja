@@ -111,6 +111,17 @@ function table(settings: BackupSettings = {}, wireOf: { delay?: number; held?: b
   return { folder, host, link, device, kept, text, wire: wireOf };
 }
 
+async function seedBackup(folder: ReturnType<typeof memoryBackups>, count: number, bytes: number) {
+  const blob = new Blob([new Uint8Array(bytes)]);
+  const hash = await digest(blob);
+  const files = [];
+  for (let i = 0; i < count; i++) {
+    const name = `Map ${i}.png`;
+    files.push({ name, bytes, at: 1, hash, disk: await folder.write(ANN, '', name, blob) });
+  }
+  await folder.write(ANN, '', 'backup-index.json', new Blob([JSON.stringify({ files, previous: [], deleted: [] })]));
+}
+
 beforeEach(() => {
   const saved = new Map<string, string>();
   vi.stubGlobal('localStorage', { getItem: (k: string) => saved.get(k) ?? null, setItem: (k: string, v: string) => saved.set(k, v) });
@@ -126,7 +137,7 @@ describe('backup to the GM', () => {
     expect(Object.keys(t.kept()).sort()).toEqual(['Map.png', 'Sheet.md']);
     expect(await t.text('', 'Sheet.md')).toBe('# Ann');
     expect(ann.backup.covers).toBe(true);
-    expect(ann.backup.limit).toEqual({ bytes: 100_000_000, files: 100 });
+    expect(ann.backup.limit).toEqual({ bytes: 100_000_000, files: MAX_FILES });
     const [seat] = await backupOverview(t.folder);
     expect(seat).toMatchObject({ seat: ANN, files: 2, bytes: 11 });
     expect(seat.last).toBeGreaterThan(0);
@@ -174,6 +185,18 @@ describe('backup to the GM', () => {
     await until('let go', () => Object.keys(t.kept('deleted-files')).length === 0);
     await until('no longer offered', () => ann.backup.gone.length === 0);
   });
+
+  it('backs up and restores a 10 MB Markdown note byte for byte', async () => {
+    const t = table();
+    const text = 'α'.repeat(5_000_000);
+    await t.device({ 'Book.md': text }).done();
+    const phone = t.device();
+    phone.sit();
+    await until('listed', () => phone.backup.missing.length === 1);
+    phone.backup.restoreAll();
+    await until('restored', () => !!phone.texts()['Book.md']);
+    expect(phone.texts()['Book.md']).toBe(text);
+  }, 15_000);
 
   it('offers a new device everything, and changes nothing there or in the backup before the player says so', async () => {
     const t = table();
@@ -270,28 +293,34 @@ describe('backup to the GM', () => {
     expect(t.link.sent).toEqual([]);
   });
 
-  it('skips and names a file the GM has no room for, and goes on with the rest', async () => {
-    const settings: BackupSettings = {};
+  it('refuses a file over the storage allowance and retries when the GM increases it', async () => {
+    const settings = { megabytes: 50 };
     const t = table(settings);
-    const ann = t.device(Object.fromEntries(Array.from({ length: 101 }, (_, i) => [`Note ${String(i).padStart(3, '0')}.md`, 'note ' + i])));
+    await seedBackup(t.folder, 16, 3_125_000);
+    const ann = t.device({ 'New.md': 'note' });
     ann.sit();
     await until('full', () => ann.backup.status.startsWith('The backup is full.'));
-    expect(Object.keys(t.kept())).toHaveLength(100);
-    const [left] = [...ann.backup.refused.keys()];
-    expect(ann.backup.status).toBe('The backup is full. Not backed up: ' + left);
-    expect(left in t.kept()).toBe(false);
+    expect(ann.backup.status).toBe('The backup is full. Not backed up: New.md');
+    expect(t.kept()['New.md']).toBeUndefined();
     expect(ann.backup.covers).toBe(false);
-    // A file that already has its place still follows its changes.
-    const [first] = Object.keys(t.kept());
-    ann.write(first, 'changed');
-    ann.sit();
-    await until('the change went up', async () => await t.text('', first) === 'changed');
-    // The GM gives each seat more room: the file left out goes up.
-    settings.files = 250;
+    settings.megabytes = 250;
     await ann.done();
-    expect(Object.keys(t.kept())).toHaveLength(101);
-    expect(ann.backup.limit).toEqual({ bytes: 100_000_000, files: 250 });
-  }, 30_000);
+    expect(ann.backup.limit).toEqual({ bytes: 250_000_000, files: MAX_FILES });
+  });
+
+  it('allows the 500th file and edits at the cap, even in a game with an old 100-file setting', async () => {
+    const t = table(cleanBackupSettings({ files: 100 }));
+    await seedBackup(t.folder, 499, 1);
+    const ann = t.device({ 'Sheet.md': 'one' });
+    await ann.done();
+    ann.write('New.md', 'extra');
+    ann.write('Sheet.md', 'two');
+    ann.sit();
+    await until('full', () => ann.backup.status.startsWith('The backup is full.'));
+    expect([...ann.backup.refused.keys()]).toEqual(['New.md']);
+    expect(Object.keys(t.kept())).toHaveLength(500);
+    expect(await t.text('', 'Sheet.md')).toBe('two');
+  });
 
   it('refuses new backups when the GM takes none, and still gives back what it has', async () => {
     const settings: BackupSettings = {};
@@ -390,7 +419,7 @@ describe('backup to the GM', () => {
     for (const deliver of t.link.held.splice(0)) deliver();
     await sleep(300);
     // A backed up note that grew past the size the backup takes: named, and the backup keeps what it has.
-    ann.write('Sheet.md', 'x'.repeat(200_001));
+    ann.write('Sheet.md', 'x'.repeat(10_000_001));
     ann.sit();
     await until('named', () => ann.backup.skipped.includes('Sheet.md') && ann.backup.status === '1 of 2 files backed up.');
     expect(t.link.sent.some(m => m.op === 'drop')).toBe(false);
@@ -448,12 +477,7 @@ describe('backup to the GM', () => {
 
   it('sends a long listing page by page as the connection has room', async () => {
     const folder = memoryBackups();
-    const files = [];
-    for (let i = 0; i < 60; i++) {
-      const name = `Note ${String(i).padStart(2, '0')}.md`;
-      files.push({ name, bytes: 1, at: 1, hash: i.toString(16).padStart(64, '0'), disk: await folder.write(ANN, '', name, new Blob(['x'])) });
-    }
-    await folder.write(ANN, '', 'backup-index.json', new Blob([JSON.stringify({ files, previous: [], deleted: [] })]));
+    await seedBackup(folder, 60, 1);
     // A connection that takes one page, then is full for a while.
     let room = 1;
     const got: BackupBody[] = [];
@@ -502,9 +526,9 @@ describe('backup to the GM', () => {
     expect(validBackup({ op: 'probe' } as BackupBody)).toBe(false);
     expect(validBackup({ op: 'request', file, call: id, state: 'gone' })).toBe(true);
     expect(validBackup({ op: 'steal' } as never)).toBe(false);
-    expect(cleanBackupSettings({ off: true, megabytes: 250, files: 500 })).toEqual({ off: true, megabytes: 250, files: 500 });
+    expect(cleanBackupSettings({ off: true, megabytes: 250, files: 500 })).toEqual({ off: true, megabytes: 250 });
     expect(cleanBackupSettings({ off: 'yes', megabytes: 1e9, files: -1 })).toBeUndefined();
-    expect(backupLimit({ megabytes: 250, files: 500 })).toEqual({ bytes: 250_000_000, files: 500 });
+    expect(backupLimit({ megabytes: 250 })).toEqual({ bytes: 250_000_000, files: MAX_FILES });
   });
 });
 
@@ -846,7 +870,7 @@ describe('backup privacy and recovery', () => {
     const ann = table().device();
     await ann.done();
     expect(ann.backup.flags.last).toBeUndefined();
-    ann.write('Large.md', 'x'.repeat(200_001));
+    ann.write('Large.md', 'x'.repeat(10_000_001));
     ann.sit();
     await until('skipped', () => ann.backup.status === '0 of 1 files backed up.');
     expect(ann.backup.flags.last).toBeUndefined();
@@ -929,7 +953,7 @@ describe('backup privacy and recovery', () => {
   });
 
   it('fits a backup larger than 100 files on a fresh device', async () => {
-    const t = table({ files: 250 });
+    const t = table();
     await t.device(Object.fromEntries(Array.from({ length: 101 }, (_, i) => [i + '.md', 'note']))).done();
     const host = new FilesHost(memoryDisk());
     const files = new FileWorkspace(() => ({ host, who: ANN, gm: false }), () => {});

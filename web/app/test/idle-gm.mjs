@@ -149,6 +149,15 @@ try {
   assert.ok(await page.$('[data-anchor=files] [data-act=backups-take]:checked'));
   assert.match(await page.$eval('[data-anchor=files] [data-no-backup]', el => el.innerText), /Back up your campaign folder.*no automatic backup for the GM/s);
   assert.match(await page.$eval('[data-backups]', el => el.innerText), /No backups yet/);
+  await page.setViewport({ width: 1280, height: 800 });
+  assert.ok(await page.$eval('.gs-nav .report', el => {
+    const button = el.querySelector('button').getBoundingClientRect();
+    const credit = el.querySelector('[data-credit]').getBoundingClientRect();
+    return button.width > 0 && button.left === credit.left && button.bottom <= credit.top;
+  }));
+  await page.setViewport({ width: 800, height: 600 });
+  assert.deepEqual(await page.$$eval('[data-backups] select', els => els.map(el => el.dataset.set)), ['backup-megabytes']);
+  assert.match(await page.$eval('[data-backups] small', el => el.innerText), /Notes .*pictures and PDFs up to 10 MB each/);
   const approve = '[data-section=guests] input[type=checkbox]';
   assert.equal(await page.$eval(approve, el => el.checked), false);
   await page.click(approve);
@@ -183,6 +192,7 @@ try {
     new URLSearchParams(new URL(b.dataset.link).hash.slice(1)).get('k'));
   assert.ok(await page.$('[data-rec-quality=best]'));
   assert.ok(await page.$('[data-set=cam] select[aria-label="Camera resolution"]'));
+  assert.equal(await page.$eval('[data-set=upload-budget]', el => el.value), '');
   await checkProfile(page, 'gm-avatar');
   // Measure both channels of the actual stream sent to the speakers.
   await page.evaluate(() => {
@@ -603,6 +613,16 @@ try {
   await shortcut('o');
   await page.waitForFunction(() => document.querySelector('dialog select')?.options.length === 2);
   await page.select('dialog select', 'Castle.excalidraw');
+  await page.evaluate(() => {
+    window.showOpenFilePicker = async ({ startIn, multiple, types }) => {
+      window.boardPicker = [startIn.name, multiple, types[0].accept['application/json']];
+      throw new DOMException('Cancelled', 'AbortError');
+    };
+  });
+  await act('browse-board');
+  await page.waitForFunction(() => window.boardPicker);
+  assert.deepEqual(await page.evaluate(() => window.boardPicker), ['gm', false, ['.excalidraw']]);
+  assert.equal(await page.$eval('dialog select', el => el.value), 'Castle.excalidraw');
   await act('board-confirm');
   await wait('[data-board=gm][data-grid=true]');
   await act('recordings');
@@ -1011,7 +1031,9 @@ try {
   await page.evaluate(() => {
     window.showOpenFilePicker = async ({ startIn }) => { window.browsedFolder = startIn.name; return []; };
   });
-  await act('move-game');
+  assert.equal(await page.$('[data-act=move-game]'), null);
+  await page.click('[data-anchor=files] [data-section=move] summary');
+  assert.match(await page.$eval('[data-section=move] ol', el => el.innerText), /Existing links keep working/);
   await act('browse-campaign');
   await page.waitForFunction(() => window.browsedFolder);
   const folder = await page.$eval('[data-section=move] code', el => el.innerText);
@@ -1020,8 +1042,8 @@ try {
     HTMLAnchorElement.prototype.click = function () { window.savedFiles.push({ name: this.download, url: this.href }); };
   });
   assert.ok(await page.$('[data-section=move] details:not([open]) [data-act=save-game-file]'));
-  await page.click('[data-section=move] summary');
-  assert.match(await page.$eval('[data-section=move] details', el => el.innerText), /player backups.*stay behind/);
+  await page.click('[data-section=move] [data-access-only] summary');
+  assert.match(await page.$eval('[data-section=move] [data-access-only]', el => el.innerText), /player backups.*stay behind/);
   await act('save-game-file');
   await page.waitForFunction(() => window.savedFiles.length === 1);
   const gameFile = await page.evaluate(async () => ({ name: window.savedFiles[0].name, text: await (await fetch(window.savedFiles[0].url)).text() }));

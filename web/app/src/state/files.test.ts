@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { allowed, cleanName, errorText, extsFor, limitsLine, FilesHost, freeName, kindOf, MAX_FILES, MAX_LISTED, MAX_NOTE_BYTES, memoryDisk, sameName, validName, validPerson } from './files';
+import { allowed, cleanName, errorText, extsFor, limitsLine, FilesHost, freeName, kindOf, MAX_FILES, MAX_LISTED, MAX_SHARED_BYTES, memoryDisk, sameName, validName, validPerson } from './files';
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
 const png = () => new Blob([PNG], { type: 'image/png' });
@@ -104,9 +104,20 @@ describe('the rules the GM page applies', () => {
     expect(await host.serve('p_a', false, { op: 'rename', name: 'a.md', to: 'A.md' })).toMatchObject({ ok: true });
   });
 
+  it('accepts 10 MB for each player file type and rejects an extra byte', async () => {
+    const host = new FilesHost(memoryDisk());
+    for (const [name, prefix] of [['sheet.md', '#'], ['map.png', png()], ['book.pdf', '%PDF-']] as const) {
+      const header = new Blob([prefix]);
+      const exact = new Blob([header, new Uint8Array(10_000_000 - header.size)]);
+      const write = (file: Blob) => host.serve('p_a', false, { op: 'write', name }, file);
+      expect(await write(exact)).toMatchObject({ ok: true });
+      expect(await write(new Blob([exact, 'x']))).toEqual({ ok: false, error: 'big' });
+    }
+  });
+
   it('keeps limits: size, count, kind, and what a picture really is', async () => {
     const host = new FilesHost(memoryDisk());
-    expect(await host.serve('p_a', false, { op: 'write', name: 'big.md' }, md('x'.repeat(MAX_NOTE_BYTES + 1)))).toMatchObject({ ok: false, error: 'big' });
+    expect(await host.serve('p_a', false, { op: 'write', name: 'big.md' }, md('x'.repeat(MAX_SHARED_BYTES + 1)))).toMatchObject({ ok: false, error: 'big' });
     expect(await host.serve('p_a', false, { op: 'write', name: 'page.png' }, new Blob(['<html><script>'], { type: 'image/png' }))).toMatchObject({ ok: false, error: 'picture' });
     expect(await host.serve('p_a', false, { op: 'write', name: 'map.png' }, png())).toMatchObject({ ok: true });
     expect(await host.serve('p_a', false, { op: 'write', name: 'm.mp3' }, new Blob(['x']))).toMatchObject({ ok: false, error: 'kind' });
@@ -151,16 +162,15 @@ describe('more rules from review (N11)', () => {
 });
 
 describe('PDFs (the GM, 2026-12-19: "Mostly: .md, images, .pdf")', () => {
-  it('players and the GM keep PDFs; a PDF that travels is held to the chat picture size', async () => {
-    const { allowed: ok, kindOf: k, limitFor, MAX_PDF_BYTES, MAX_SENT_BYTES, sentMax, typeOf, extsFor } = await import('./files');
+  it('players can share every file they can keep, while the GM can keep larger PDFs', async () => {
+    const { allowed: ok, kindOf: k, limitFor, MAX_PDF_BYTES, typeOf, extsFor } = await import('./files');
     expect(k('Rules.PDF')).toBe('pdf');
     expect(typeOf('a.pdf')).toBe('application/pdf');
     expect(ok('Rules.pdf', false)).toBe(true);
     expect(ok('Rules.pdf', true)).toBe(true);
     expect(extsFor(false)).toEqual(['md', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'pdf']);
     expect(limitFor('pdf', true)).toBe(MAX_PDF_BYTES);
-    expect(limitFor('pdf', false)).toBe(MAX_SENT_BYTES);
-    expect(sentMax('note')).toBe(MAX_NOTE_BYTES);
+    for (const kind of ['note', 'picture', 'pdf'] as const) expect(limitFor(kind, false)).toBe(10_000_000);
   });
 
   it('a player\'s "PDF" must start as one; a big one is refused before it is read', async () => {
@@ -168,21 +178,21 @@ describe('PDFs (the GM, 2026-12-19: "Mostly: .md, images, .pdf")', () => {
     const pdf = new Blob(['%PDF-1.7\n...']);
     expect(await host.serve('p_ann', false, { op: 'write', name: 'Rules.pdf' }, pdf)).toMatchObject({ ok: true });
     expect(await host.serve('p_ann', false, { op: 'write', name: 'Fake.pdf' }, new Blob(['<html>']))).toEqual({ ok: false, error: 'kind' });
-    expect(await host.serve('p_ann', false, { op: 'write', name: 'Big.pdf' }, new Blob(['%PDF-', new Uint8Array(3_300_000)]))).toEqual({ ok: false, error: 'big' });
+    expect(await host.serve('p_ann', false, { op: 'write', name: 'Big.pdf' }, new Blob(['%PDF-', new Uint8Array(10_000_000)]))).toEqual({ ok: false, error: 'big' });
     // The GM's own may be larger: it never travels.
-    expect(await host.serve('gm', true, { op: 'write', name: 'Big.pdf' }, new Blob(['%PDF-', new Uint8Array(3_300_000)]))).toMatchObject({ ok: true });
+    expect(await host.serve('gm', true, { op: 'write', name: 'Big.pdf' }, new Blob(['%PDF-', new Uint8Array(10_000_000)]))).toMatchObject({ ok: true });
   });
 });
 
 describe('limits told up front (the GM, 2026-12-19: "it should be obvious for all users that cap is there")', () => {
   it('a player is told one line made from the real limits', () => {
-    expect(limitsLine(false)).toBe('Pictures and PDF up to 3.2 MB · notes (.md) up to 200 kB');
+    expect(limitsLine(false)).toBe('Notes (.md), pictures and PDFs up to 10 MB each');
   });
   it('the GM is told every kind the GM keeps', () => {
-    expect(limitsLine(true)).toBe('Pictures up to 3.2 MB · PDF up to 20 MB · notes (.md) up to 200 kB · boards up to 50 MB · music up to 500 MB');
+    expect(limitsLine(true)).toBe('Notes (.md) and pictures up to 10 MB · PDFs up to 20 MB · boards up to 50 MB · music up to 500 MB');
   });
   it('the "too large" words use the same limits', () => {
-    expect(errorText('big', 'a.pdf')).toBe('“a.pdf” is too large (pictures and PDF up to 3.2 MB, notes (.md) up to 200 kB).');
+    expect(errorText('big', 'a.pdf')).toBe('“a.pdf” exceeds the 10 MB file limit.');
   });
   it('a player\'s file dialog offers PDF', () => {
     expect(extsFor(false)).toContain('pdf');

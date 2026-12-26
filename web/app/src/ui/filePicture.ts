@@ -1,4 +1,4 @@
-import { cleanName, MAX_PICTURE_BYTES } from '../state/files';
+import { cleanName, MAX_SHARED_BYTES } from '../state/files';
 import { sizeText } from '../state/chat';
 
 /**
@@ -7,8 +7,8 @@ import { sizeText } from '../state/chat';
  * animation). Throws with words for the person when it still does not fit.
  */
 async function fitPicture(file: Blob): Promise<Blob> {
-  if (file.size <= MAX_PICTURE_BYTES) return file;
-  if (file.type === 'image/gif') throw new Error(`This GIF is ${sizeText(file.size)}; pictures can be up to ${sizeText(MAX_PICTURE_BYTES)}.`);
+  if (file.size <= MAX_SHARED_BYTES) return file;
+  if (file.type === 'image/gif') throw new Error(`This GIF is ${sizeText(file.size)}; pictures can be up to ${sizeText(MAX_SHARED_BYTES)}.`);
   const bitmap = await createImageBitmap(file).catch(() => null);
   if (!bitmap) throw new Error('This picture could not be read.');
   try {
@@ -20,7 +20,7 @@ async function fitPicture(file: Blob): Promise<Blob> {
     const make = (type: string) => new Promise<Blob | null>((r) => canvas.toBlob(r, type, 0.85));
     const webp = await make('image/webp');
     const out = webp?.type === 'image/webp' ? webp : await make('image/jpeg');
-    if (!out || out.size > MAX_PICTURE_BYTES) throw new Error(`This picture is too large, even made smaller (up to ${sizeText(MAX_PICTURE_BYTES)}).`);
+    if (!out || out.size > MAX_SHARED_BYTES) throw new Error(`This picture is too large, even made smaller (up to ${sizeText(MAX_SHARED_BYTES)}).`);
     return out;
   } finally {
     bitmap.close();

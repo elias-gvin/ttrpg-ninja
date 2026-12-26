@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { errorText, type FileEntry } from '../state/files';
+import { errorText } from '../state/files';
 import { sizeText } from '../state/chat';
 import { FileProblem, type Session } from '../state/session';
 import type { PersonalFiles } from '../state/personalFiles';
@@ -56,43 +56,6 @@ export function LocationChoice({ storage, session, done }: { storage: PersonalFi
       {change && <StorageDialog change={change} current={storage.location} cancel={() => setChange(undefined)} done={() => done(true)} />}
     </div>
   );
-}
-
-export function ImportFiles({ session }: { session: Session }) {
-  const { workspace } = session;
-  const [files, list] = useState<FileEntry[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [status, tell] = useState('');
-  const available = session.canAskGm && session.filesReachable;
-  const busy = loading || workspace.importing;
-  async function load(name?: string) {
-    setLoading(true);
-    tell('');
-    try {
-      if (!name) {
-        const entries = await session.legacyList();
-        list(entries);
-        if (!entries.length) tell('No older files to import.');
-      } else {
-        await session.importLegacy(name);
-        list(old => old.filter(f => f.name !== name));
-      }
-    } catch (e) {
-      tell(message(e));
-    } finally {
-      setLoading(false);
-    }
-  }
-  return <details data-files-advanced>
-    <summary>Advanced</summary>
-    <button data-act="files-legacy" disabled={!available || busy} onClick={() => void load()}>Import older files from GM</button>
-    {!available && <small>Available when the GM is connected.</small>}
-    {available && files.length > 0 && <div className="file-options">
-      <p>Choose a file. Its original stays with the GM.</p>
-      {files.map(f => <button key={f.name} disabled={busy} className="quiet" data-import-file={f.name} onClick={() => void load(f.name)}>{f.name}</button>)}
-    </div>}
-    <div role="status" data-import-status>{busy ? 'Loading…' : status || workspace.importStatus}</div>
-  </details>;
 }
 
 export function SendCopy({ session, name, close }: { session: Session; name: string; close: () => void }) {
@@ -222,7 +185,7 @@ export function BackupOptions({ session }: { session: Session }) {
     {on && !backup.flags.last && <small data-no-backup>No complete backup confirmed yet.</small>}
     <div role="status" data-backup-status>{backup.status}</div>
     {backup.flags.last !== undefined && <small data-backup-last>Last complete backup · {when(backup.flags.last)}</small>}
-    {limit && <small>{sizeText(backup.bytes)} here · GM limit {sizeText(limit.bytes)} and {limit.files} files</small>}
+    {limit && <small>{sizeText(backup.bytes)} here · GM storage limit {sizeText(limit.bytes)} · up to {limit.files} files</small>}
     {on && skipped.length > 0 && <div data-backup-skipped>Not backed up · {skipped.join(', ')}</div>}
     <button data-act="backup-now" disabled={busy} onClick={() => checkOnly ? backup.check() : backup.backUpNow()}>
       {checkOnly ? 'Check for GM backups' : 'Back up now'}

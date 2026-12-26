@@ -9,9 +9,11 @@ export function BoardFiles({ session, mode, snapshot, close }: {
   session: Session; mode: BoardAction; snapshot: () => Blob; close: () => void;
 }) {
   const box = useRef<HTMLDialogElement>(null);
+  const input = useRef<HTMLInputElement>(null);
   const [boards, list] = useState<string[]>([]);
   const [name, rename] = useState('');
   const [source, select] = useState<File | string>();
+  const [pickerFailed, setPickerFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, fail] = useState('');
   const saving = mode === 'save';
@@ -26,6 +28,17 @@ export function BoardFiles({ session, mode, snapshot, close }: {
   }, [session]);
   const stem = cleanName(name.replace(/\.excalidraw$/i, ''));
   const filename = freeName(stem || 'Board', 'excalidraw', boards);
+  async function browse() {
+    fail('');
+    if (!session.pickBoard || pickerFailed) return input.current?.click();
+    try {
+      const file = await session.pickBoard();
+      if (file) select(file);
+    } catch {
+      setPickerFailed(true);
+      fail('Could not open the GM folder. Browse again to choose a file from this device.');
+    }
+  }
   async function submit(external = false) {
     setBusy(true);
     fail('');
@@ -52,19 +65,24 @@ export function BoardFiles({ session, mode, snapshot, close }: {
     onKeyDown={e => e.stopPropagation()}>
     <form className="stack" onSubmit={e => { e.preventDefault(); void submit(); }}>
       <h2>{saving ? 'Save board as' : 'Open board'}</h2>
-      <small>GM files in this game · The current board autosaves separately.</small>
+      <small>Saved boards in this game · The current board autosaves separately.</small>
       {boards.length ? <select aria-label="Boards in this game" size={Math.min(5, boards.length + 1)}
         value={saving ? name : typeof source === 'string' ? source : ''}
         onChange={e => saving ? rename(e.target.value) : select(e.target.value)}>
         <option value="" disabled>{saving ? 'Use a name as a starting point' : 'Choose a board'}</option>
         {boards.map(n => <option key={n}>{n}</option>)}
-      </select> : <small>No saved boards in this folder.</small>}
+      </select> : <small>No saved boards yet.</small>}
       {saving ? <>
         <label>Board name <input autoFocus data-board-name value={name} onChange={e => rename(e.target.value)} maxLength={90} /></label>
         <small>New file · {filename}</small>
         <button type="button" disabled={busy} onClick={() => void submit(true)}>Download a copy</button>
       </> : <>
-        <label>Or import from this device <input type="file" accept=".excalidraw" onChange={e => { select(e.target.files?.[0]); e.target.value = ''; }} /></label>
+        <button type="button" data-act="browse-board" disabled={busy} onClick={() => void browse()}>Browse files…</button>
+        <input hidden ref={input} type="file" accept=".excalidraw" onChange={e => {
+          const file = e.target.files?.[0];
+          if (file) select(file);
+          e.target.value = '';
+        }} />
         <small>{source && <b>{typeof source === 'string' ? source : source.name} · </b>}{session.boardHidden ? 'The new scene stays hidden.' : 'Opening replaces the board for everyone.'} Save a copy first to keep the current scene.</small>
       </>}
       {error && <span role="alert">{error}</span>}

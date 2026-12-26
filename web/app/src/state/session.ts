@@ -48,9 +48,8 @@ import { Backup, BackupHost, type BackupBody } from './backup';
 import type { BackupFolder } from './backupFolder';
 import { CopyQueue } from './copyQueue';
 import { PersonalFiles } from './personalFiles';
-import { allowed, errorText, FilesHost, GM_FILES, kindOf, type FileDisk, type FileEntry } from './files';
+import { errorText, FilesHost, GM_FILES, kindOf, type FileDisk } from './files';
 import { FileProblem, FileWorkspace } from './fileWorkspace';
-import { LegacyFiles } from './legacyFiles';
 
 /** The chat line of "Break's over: call everyone back" (N5). */
 export const BELL_TEXT = "🔔 Break's over: back to the table, please!";
@@ -84,14 +83,13 @@ export interface GmSide {
   loadBoard?(): Promise<string | null>;
   /** Copy a saved board that could not be read aside, next to it; returns the copy's file name. */
   setAsideBoard?(text: string, reason?: 'before-restore'): Promise<string>;
-  /** GM workspace including read-only sources for legacy imports. */
   files?: FileDisk;
+  pickBoard?(): Promise<File | undefined>;
   /** Where the players' backups are kept: ordinary files in the game folder (F17). */
   backups?: BackupFolder;
 }
 
 export { FileProblem } from './fileWorkspace';
-export { MAX_QUEUED, FILE_TIMEOUT_MS } from './legacyFiles';
 
 export { MEDIA_TIMEOUT_MS, type MediaState } from './chatAttachments';
 
@@ -191,7 +189,6 @@ export class Session {
   private ticks = 0;
 
   readonly boardSaves: BoardSaves;
-  private readonly legacy: LegacyFiles;
   private readonly attachments: ChatAttachments;
 
   constructor(private readonly opts: SessionOptions) {
@@ -322,13 +319,7 @@ export class Session {
       send: (msg, uuid) => this.room.send(msg, uuid),
       changed: () => this.emit(),
     });
-    this.legacy = new LegacyFiles(opts.id, {
-      gm: () => this.canAskGm ? this.rosterUuid : undefined,
-      source: (id, uuid) => this.seatConnection(id) === uuid ? this.filesHost ?? undefined : undefined,
-      send: (msg, uuid) => this.room.send(msg, uuid),
-    });
     this.room.onChange = () => {
-      this.legacy.connectionChanged();
       if (this.rosterUuid && !this.admittedByGm) this.attachments.release(this.rosterUuid);
       if (this.opts.gm) this.prune();
       else {
@@ -965,6 +956,8 @@ export class Session {
     void this.copies.start();
   }
 
+  get pickBoard() { return this.opts.gm?.pickBoard; }
+
   get hasFiles(): boolean {
     // An already admitted page keeps editing during a GM reconnect.
     return !!this.filesHost || (!!this.personal && (this.phase === 'in' || (this.openedFiles && this.phase === 'waiting')));
@@ -1030,18 +1023,6 @@ export class Session {
     const host = this.filesHost ?? this.personal?.host;
     if (!host) throw new Error('Open Files and choose where to save files first.');
     return { host, who: this.isGm ? GM_FILES : this.opts.id, gm: this.isGm };
-  }
-
-  async legacyList(): Promise<FileEntry[]> {
-    if (!this.personal || !this.filesReachable) throw new FileProblem('denied');
-    const r = await this.legacy.request({ op: 'list' });
-    if (!r.ok) throw new FileProblem(r.error);
-    return (r.files ?? []).filter(f => allowed(f.name, false));
-  }
-
-  async importLegacy(name: string) {
-    if (!this.personal) throw new FileProblem('denied');
-    return this.workspace.importLegacy(name, this.legacy);
   }
 
   /**
@@ -1812,7 +1793,6 @@ export class Session {
     this.capture?.end();
     this.speech(new Set());
     this.delivery.reset();
-    this.legacy.stop();
     this.copies?.stop();
     this.backup?.stop();
     this.backupHost?.stop();
@@ -2121,7 +2101,6 @@ export class Session {
       return;
     }
     if (msg.t === 'get') return void this.attachments.serve(msg, uuid);
-    if (msg.t === 'freq') return this.legacy.serve(msg, uuid);
     if (msg.t === 'relay') {
       if (this.room.relay?.publishing && msg.channel === this.room.relay.channel && this.seatConnection(msg.from) === uuid)
         this.room.usingRelay(uuid,msg.ready);
@@ -2253,8 +2232,6 @@ export class Session {
       if (!this.isPermanentPlayer) return;
       this.directory = msg.seats;
       this.emit();
-    } else if (msg.t === 'fres' || msg.t === 'fpart') {
-      this.legacy.receive(msg, uuid);
     } else if (msg.t === 'marks') {
       if (!features.boardAnnotations || !this.boardLive) return;
       const layer = this.inkReceiver.take(msg);

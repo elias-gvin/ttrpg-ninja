@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { RELEASE_MS } from '../rtc/seatSwitch';
 import { chatFromLog, logName } from '../state/chat';
+import { GM_FILES } from '../state/files';
 import { gameFromFile, gmLink, linksChanged, resetLinks, type Game } from '../state/game';
 import { keep, recall } from '../state/prefs';
 import type { GmSide, GmResume, Session } from '../state/session';
@@ -228,7 +229,10 @@ export function GmApp() {
       return store.setAsideBoard(live.gameId, text, reason);
     },
     // Everyone's files and notes (N11), in games/<id>/files/<person>/.
-    ...(live && store ? { files: store.filesOf(live.gameId), backups: store.backupsOf(live.gameId) } : {}),
+    ...(live && store ? {
+      files: store.filesOf(live.gameId), backups: store.backupsOf(live.gameId),
+      pickBoard: 'showOpenFilePicker' in window ? async () => (await store.showFolder(live.gameId, GM_FILES, 'board'))[0] : undefined,
+    } : {}),
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [live?.gameId, store]);
 

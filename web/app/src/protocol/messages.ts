@@ -20,11 +20,12 @@ import { validAvatar } from '../ui/avatar';
 import { LARGE_MAX_PARTS, validKey } from '../state/bigPicture';
 import { isHex } from '../ui/colors';
 import { MAX_BOARD_PARTS, validView, type BoardView } from '../state/board';
-import { allowed, FILE_ERRORS, kindOf, MAX_LISTED, MAX_PICTURE_BYTES, sentMax, validEntry, validName, type FileEntry, type FileError } from '../state/files';
+import { allowed, MAX_SHARED_BYTES } from '../state/files';
 
 // 13 requires the last ended session, confirmed seat switches, backup request IDs
 // and chat receipts during play. Invitation and storage formats are independent.
-export const PROTOCOL = 13;
+// 14 accepts 10 MB files. Older peers silently discard larger offers and backup listings.
+export const PROTOCOL = 14;
 
 interface Base {
   /** Marks the message as ours; other SDK traffic on the channel is ignored. */
@@ -199,18 +200,6 @@ export interface BoardAckMsg extends Base { t: 'boardAck'; id: string }
 export interface BoardGetMsg extends Base { t: 'bget' }
 /** Sent only to permanent seats, including destinations currently offline. */
 export interface SeatsMsg extends Base { t: 'seats'; seats: { id: string; name: string; uuid?: string }[] }
-/** Import a previous file. The connection determines whose folder to read. */
-export interface FileReqMsg extends Base {
-  t: 'freq'; id: string; op: 'list' | 'read'; name?: string;
-}
-/** GM to one page (N11): the answer to "freq". After a read that went through, `entry.bytes` arrive as "fpart" pieces. */
-export interface FileResMsg extends Base {
-  t: 'fres'; id: string; ok: boolean; error?: FileError; files?: FileEntry[]; entry?: FileEntry;
-  /** A list cut at MAX_LISTED: how many more files the folder has (optional; older pages ignore it). */
-  more?: number;
-}
-/** One piece of a file's bytes, as base64 text (N11): from the GM during import. */
-export interface FilePartMsg extends Base { t: 'fpart'; id: string; i: number; n: number; data: string }
 /**
  * To one person's page (2026-12-19): "send me the large version of your picture", named by
  * the key from that page's "media" message. Any page may ask any other, peer to peer, as the
@@ -247,7 +236,7 @@ export interface MarksMsg extends Base { t:'marks'; ink:string; i:number; n:numb
 export interface InkRequest extends Base { t:'mget' }
 export interface EditMsg extends Base { t:'mark'; scene:string; edit:Edit }
 export interface RelayMsg extends Base { t:'relay'; channel:string; ready:boolean }
-export type Msg = GmProofMsg | FeedMsg | TrackRequest | TrackMsg | DeleteMsg | InkRequest | RelayMsg | MarksMsg | EditMsg | CaptureMsg | BackupMsg | SpectatorMsg | ArchiveMsg | AccessMsg | PresenceMsg | TableChatMsg | ChatAckMsg | CopyMsg | MediaMsg | ByeMsg | PingMsg | HelloMsg | ApprovalMsg | SeatsMsg | RosterMsg | DeniedMsg | EndMsg | SayMsg | ChatMsg | PartMsg | GetMsg | GoneMsg | RingMsg | MuteMsg | BoardMsg | BoardViewMsg | BoardAckMsg | BoardGetMsg | FileReqMsg | FileResMsg | FilePartMsg | PicGetMsg | PicPartMsg | BigMsg;
+export type Msg = GmProofMsg | FeedMsg | TrackRequest | TrackMsg | DeleteMsg | InkRequest | RelayMsg | MarksMsg | EditMsg | CaptureMsg | BackupMsg | SpectatorMsg | ArchiveMsg | AccessMsg | PresenceMsg | TableChatMsg | ChatAckMsg | CopyMsg | MediaMsg | ByeMsg | PingMsg | HelloMsg | ApprovalMsg | SeatsMsg | RosterMsg | DeniedMsg | EndMsg | SayMsg | ChatMsg | PartMsg | GetMsg | GoneMsg | RingMsg | MuteMsg | BoardMsg | BoardViewMsg | BoardAckMsg | BoardGetMsg | PicGetMsg | PicPartMsg | BigMsg;
 type Body<M extends Msg> = M extends Msg ? Omit<M, 'app' | 'v' | 'from'> : never;
 
 export function make<M extends Msg>(from: string, body: Body<M>): M {
@@ -476,38 +465,6 @@ export function parse(data: unknown): Parsed {
       }
       return { ok: true, msg: { app: 'table', v: d.v, from: d.from, t: 'seats', seats } };
     }
-    case 'freq': {
-      if (typeof d.id !== 'string' || !d.id.length || d.id.length > 40
-        || (d.op !== 'list' && d.op !== 'read')) return { ok: false, reason: 'malformed' };
-      const out: FileReqMsg = { app: 'table', v: d.v, from: d.from, t: 'freq', id: d.id, op: d.op };
-      if (d.op === 'read') {
-        if (!validName(d.name)) return { ok: false, reason: 'malformed' };
-        out.name = d.name;
-      }
-      return { ok: true, msg: out };
-    }
-    case 'fres': {
-      if (typeof d.id !== 'string' || d.id.length === 0 || d.id.length > 40 || typeof d.ok !== 'boolean') return { ok: false, reason: 'malformed' };
-      const out: FileResMsg = { app: 'table', v: d.v, from: d.from, t: 'fres', id: d.id, ok: d.ok };
-      if (!d.ok) {
-        if (!FILE_ERRORS.includes(d.error as FileError)) return { ok: false, reason: 'malformed' };
-        out.error = d.error as FileError;
-      }
-      if (d.files !== undefined) {
-        if (!Array.isArray(d.files) || d.files.length > MAX_LISTED || !d.files.every(validEntry)) return { ok: false, reason: 'malformed' };
-        out.files = (d.files as FileEntry[]).map((e) => ({ name: e.name, bytes: e.bytes, at: e.at }));
-      }
-      if (d.more !== undefined) {
-        if (typeof d.more !== 'number' || !Number.isInteger(d.more) || d.more < 0) return { ok: false, reason: 'malformed' };
-        out.more = d.more;
-      }
-      if (d.entry !== undefined) {
-        if (!validEntry(d.entry)) return { ok: false, reason: 'malformed' };
-        const e = d.entry;
-        out.entry = { name: e.name, bytes: e.bytes, at: e.at };
-      }
-      return { ok: true, msg: out };
-    }
     case 'copy': {
       const bad = { ok: false, reason: 'malformed' } as const;
       if (typeof d.id !== 'string' || !/^[a-z0-9]{20}$/.test(d.id)) return bad;
@@ -518,24 +475,14 @@ export function parse(data: unknown): Parsed {
       if (d.op === 'ack' || d.op === 'reject') return { ok: true, msg: { ...base, op: d.op } };
       if (d.op === 'offer') {
         if (typeof d.name !== 'string' || !allowed(d.name, false) || typeof d.bytes !== 'number'
-          || !Number.isInteger(d.bytes) || d.bytes < 0 || d.bytes > sentMax(kindOf(d.name)!)) return bad;
+          || !Number.isInteger(d.bytes) || d.bytes < 0 || d.bytes > MAX_SHARED_BYTES) return bad;
         return { ok: true, msg: { ...base, op: 'offer', name: d.name, bytes: d.bytes } };
       }
-      if (typeof d.i !== 'number' || !Number.isInteger(d.i) || d.i < 0 || d.i >= partsFor(MAX_PICTURE_BYTES)) return bad;
+      if (typeof d.i !== 'number' || !Number.isInteger(d.i) || d.i < 0 || d.i >= partsFor(MAX_SHARED_BYTES)) return bad;
       if (d.op === 'get') return { ok: true, msg: { ...base, op: 'get', i: d.i } };
       if (d.op !== 'part' || typeof d.data !== 'string' || !d.data.length || d.data.length > PART_CHARS
         || d.data.length % 4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(d.data)) return bad;
       return { ok: true, msg: { ...base, op: 'part', i: d.i, data: d.data } };
-    }
-    case 'fpart': {
-      const n = d.n;
-      const i = d.i;
-      const good = typeof d.id === 'string' && d.id.length > 0 && d.id.length <= 40
-        && typeof n === 'number' && Number.isInteger(n) && n > 0 && n <= partsFor(MAX_PICTURE_BYTES)
-        && typeof i === 'number' && Number.isInteger(i) && i >= 0 && i < n
-        && typeof d.data === 'string' && d.data.length > 0 && d.data.length <= PART_CHARS;
-      if (!good) return { ok: false, reason: 'malformed' };
-      return { ok: true, msg: { app: 'table', v: d.v, from: d.from, t: 'fpart', id: d.id as string, i, n, data: d.data as string } as FilePartMsg };
     }
     case 'big':
       if (typeof d.on !== 'boolean') return { ok: false, reason: 'malformed' };

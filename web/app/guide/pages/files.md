@@ -6,26 +6,26 @@ Your working files live on your device. Each permanent player has a separate col
 
 1. Open **Files** when you need it. Choose **Choose folder…** where supported or **Use this browser** on any device. Clearing site data can erase browser files and pending sends.
 2. Check **Back up my files to the GM** before adding anything private. The GM can read those copies. You can turn backup off here or later in **File settings**.
-3. Choose **New note** for a Markdown note or character sheet. **Add files…** accepts pictures, PDFs and notes. GMs can also add board and music files. See **File limits** for accepted types and sizes.
-4. **Saved on this device** confirms the local save. Check the separate backup status at the top of the file list. If saving fails, download or copy your text before leaving. **Versions** restores earlier text to a separate file.
+3. Choose **New note** for a Markdown note or character sheet. **Add files…** accepts pictures, PDFs and Markdown notes up to 10 MB each. GMs can also keep larger PDFs, boards and music locally. See **File limits** for accepted types and sizes.
+4. **Saved on this device** confirms the local save. Check the separate backup status at the top of the file list. If saving fails, download or copy your text before leaving. **Versions** restores earlier text to a separate file. For long notes, choose **Read** to preview and **Edit** to keep writing.
 
 Close the file and choose **File settings → Files & Storage → Change file location…** to switch folders. **Copy files and switch** copies files, versions and removed files to an empty destination. **Use destination as it is** opens what’s already there. Your original files stay where they were. The two locations change independently. If you lose permission, choose **Reconnect folder**.
 
-**Export all files** in the same settings saves your files and earlier note versions as a ZIP, including on phones. It excludes removed files. Keep this archive private.
+**Export all files** in the same settings saves your files and earlier note versions as a ZIP, including on phones. It excludes removed files. Keep this archive private. If the files and their history approach 4 GB, copy the folder instead. They may exceed the size of one ZIP export.
 
 ## Open a GM map
 
 During play, choose an Excalidraw file and confirm **Open on the board**. This replaces the working scene and leaves the file intact. A closed board opens privately. If the board is already live, select **Board controls → Hide board from players** first to [prepare the map in private](board.md).
 
-## Send a copy or import from the GM
+## Send a copy
 
-1. Save and close a file. Choose **Send a copy**, select one or more recipients and choose **Send**. They get the version you chose, even if you edit your file later.
+1. Save and close a file. Choose **Send a copy**, select one or more recipients and choose **Send**. They get the version you chose, even if you edit your file later. You can send notes, pictures and PDFs up to 10 MB each.
 2. An offline recipient can accept when you are both back at the table with Files set up. Return in the **same sending browser**. You can cancel undelivered copies under **Pending sends**. No active session is required.
-3. The recipient sees the sender, name and size. **Accept copy** saves an independent file. If the name is taken, both files are kept. **Decline** saves nothing and tells the sender.
+3. The recipient sees the sender, name and size. **Accept copy** saves an independent file. If the name is taken, both files are kept. **Decline** saves nothing and tells the sender. The receipt disappears after five seconds. **New** stays until you open the file.
 
 Recipients can edit, export or back up their own copy. **Their GM backup may include what you sent**, even if you turned yours off.
 
-For older files stored with the GM, open **File settings → Files & Storage → Advanced**. Choose **Import older files from GM** to look for files for your seat. Importing a copy leaves the original alone.
+The GM can recover files saved by earlier versions from `games/<game id>/files/<seat id>/`. Use **Add files…** and **Send a copy** to return them to the player.
 
 ## Back up to the GM
 
@@ -47,7 +47,7 @@ Switching devices moves your seat. Your files stay on the original device. On th
 
 ### Manage the campaign folder
 
-As GM, open **Game settings → Files & Storage → Backups of players’ files** to see how much each seat uses, change limits or stop accepting uploads. The default is 100 MB and 100 files per seat. Previous and deleted copies use extra space.
+As GM, open **Game settings → Files & Storage → Backups of players’ files** to see how much each seat uses, set storage per seat or stop accepting uploads. The default is 100 MB per seat. Each seat can back up to 500 files. The same 10 MB per file applies to sent copies and backups. Previous and deleted copies use extra space.
 
 You are responsible for preserving the entire campaign folder. Player backups are ordinary files under `games/<game>/backups/`, one folder per seat. Removing a seat leaves its folder behind. Expired files are cleared when the player next connects, so check the folders of players who have left.
 

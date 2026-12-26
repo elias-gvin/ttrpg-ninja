@@ -487,7 +487,7 @@ export class Store {
    * and it shows the folder as it is on disk. The folder is made if it is not there yet.
    * Files picked in the dialog are given back, for the caller to add; none when it is closed.
    */
-  async showFolder(gameId: string, person?: string): Promise<File[]> {
+  async showFolder(gameId: string, person?: string, kind?: 'board'): Promise<File[]> {
     this.guard(gameId);
     const dir = person === undefined
       ? await (await this.root.getDirectoryHandle('games')).getDirectoryHandle(gameId)
@@ -495,7 +495,9 @@ export class Store {
     const pick = (window as unknown as { showOpenFilePicker?: (o: unknown) => Promise<FileSystemFileHandle[]> }).showOpenFilePicker;
     if (!pick) throw new Error('This browser cannot open a folder from a page.');
     try {
-      const picked = await pick({ startIn: dir, multiple: true });
+      const picked = await pick(kind === 'board'
+        ? { startIn: dir, multiple: false, types: [{ description: 'Excalidraw board', accept: { 'application/json': ['.excalidraw'] } }] }
+        : { startIn: dir, multiple: true });
       return person === undefined ? [] : await Promise.all(picked.map((h) => h.getFile()));
     } catch (e) {
       if ((e as DOMException).name === 'AbortError') return [];

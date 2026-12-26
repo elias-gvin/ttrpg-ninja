@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CopyQueue } from './copyQueue';
-import { MAX_NOTE_BYTES, MAX_SENT_BYTES } from './files';
+import { MAX_SHARED_BYTES } from './files';
 
 describe('Send a copy', () => {
   const queue = new CopyQueue('game:seat');
@@ -12,9 +12,9 @@ describe('Send a copy', () => {
     await expect(queue.enqueue(name, new Blob(), ['p_1'])).rejects.toThrow(/Markdown/);
   });
 
-  it('checks both the note and transport limits', async () => {
-    for (const [name, limit] of [['letter.md', MAX_NOTE_BYTES], ['book.pdf', MAX_SENT_BYTES]] as const) {
-      await expect(queue.enqueue(name, new Blob([new Uint8Array(limit + 1)]), ['p_1'])).rejects.toThrow(/large/);
+  it('applies one limit before queuing any copy', async () => {
+    for (const name of ['letter.md', 'book.pdf', 'pic.png']) {
+      await expect(queue.enqueue(name, new Blob([new Uint8Array(MAX_SHARED_BYTES + 1)]), ['p_1'])).rejects.toThrow(/large/);
     }
   });
 

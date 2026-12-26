@@ -69,7 +69,7 @@ export interface Game {
    */
   bigAvatars?: boolean;
   priority?: import('../rtc/bandwidth').Priority;
-  /** Backups of the players' files in this game's folder (F17). Absent: taken, 100 MB and 100 files per seat. */
+  /** Backups of the players' files in this game's folder (F17). By default each seat gets 100 MB. */
   backup?: import('./backup').BackupSettings;
   /** Per-viewer video and call audio limits. Older games use Auto for both. */
   quality?: Exclude<Quality, 'auto'>;

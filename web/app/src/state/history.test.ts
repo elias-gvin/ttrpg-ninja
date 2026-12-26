@@ -81,6 +81,15 @@ describe('undo and redo of a note (the GM, 2026-12-19)', () => {
     expect(h.canUndo).toBe(false);
   });
 
+  it('drops the oldest large snapshots while preserving undo and redo', () => {
+    const text = 'x'.repeat(9_999_999);
+    const h = new TextHistory(text + '0');
+    for (let i = 1; i <= 5; i++) h.record(text + i, i * 1000);
+    for (let i = 4; i >= 1; i--) expect(h.undo()?.at(-1)).toBe(String(i));
+    expect(h.canUndo).toBe(false);
+    expect(h.redo()?.at(-1)).toBe('2');
+  });
+
   it('keeps at most MAX_STEPS steps', () => {
     const h = new TextHistory('');
     let text = '';

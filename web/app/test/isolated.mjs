@@ -418,19 +418,12 @@ try {
     await gmDisk.write(id, 'Past.md', new Blob(['legacy']));
     window.showRecovery(ann);
   }, game.players[0].id);
-  await page.waitForSelector('[data-files-advanced] summary');
-  await page.click('[data-files-advanced] summary');
-  await page.waitForSelector('[data-act=files-legacy]:enabled');
-  await page.click('[data-act=files-legacy]');
-  await page.waitForSelector('[data-import-file="Past.md"]');
-  await page.click('[data-import-file="Past.md"]');
-  await page.waitForFunction(() => document.querySelector('[data-import-status]')?.textContent.includes('Saved a copy'));
-  await page.evaluate(() => window.showFiles(ann));
-  await page.waitForSelector('[data-file="Past.md"]');
-  assert.equal(await page.evaluate(async () => (await ann.workspace.fileRead('Past.md')).blob.text()), 'legacy');
+  await page.waitForSelector('[data-backup]');
+  assert.equal(await page.$('[data-files-advanced]'), null);
   assert.equal(await page.evaluate(async id => (await gmDisk.read(id, 'Past.md')).blob.text(), game.players[0].id), 'legacy');
   assert.deepEqual(await page.evaluate(async () => (await gmPage.workspace.fileList()).map(f => f.name)), ['Sheet.md']);
-  console.log('The GM received an explicit copy. A previous note imports through the UI without changing the source.');
+  await page.evaluate(() => window.showFiles(ann));
+  await page.waitForSelector('[data-file="Sheet.md"]');
 
   await page.evaluate(() => window.joinBob());
   await page.waitForFunction(() => bob.phase === 'in' && !bob.personal.busy);
@@ -550,6 +543,25 @@ try {
   await page.waitForSelector('[data-file-save=saved]');
   assert.match(await local('Private.md'), /keep this edit/);
   console.log('An unsaved note stays reachable after external deletion and closing its editor.');
+
+  // A larger note switches to on-demand preview without losing the textarea or focus.
+  await page.$eval('[data-file-text]', el => {
+    el.focus();
+    el.select();
+    document.execCommand('insertText', false, 'a'.repeat(300_000));
+  });
+  assert.ok(await page.$('[data-file-text]:focus'));
+  assert.equal(await page.$('[data-file-md]'), null);
+  await page.waitForSelector('[data-file-save=saved]');
+  assert.equal((await local('Private.md')).length, 300_000);
+  await press('file-preview');
+  await page.waitForSelector('[data-file-md=plain]');
+  await press('file-preview');
+  await page.waitForSelector('[data-file-text]');
+  await press('file-undo');
+  await page.waitForSelector('[data-file-save=saved]');
+  assert.match(await local('Private.md'), /keep this edit/);
+  console.log('A large Markdown note keeps focus, saves, previews on demand and supports undo.');
 
   await page.evaluate(async () => {
     await window.fileTable(undefined, true);

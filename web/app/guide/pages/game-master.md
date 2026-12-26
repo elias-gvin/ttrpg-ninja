@@ -23,7 +23,7 @@ If the GM's page goes quiet for some seconds, its tile says **reconnecting…**.
 
 ## Send character sheets before play
 
-Choose **Join table → Files → Add files…**. Select **Send a copy** for a sheet and choose its player, even if they are offline. Return to this table using this browser so they can accept when they join. [How pending sends work](files.md#send-a-copy-or-import-from-the-gm)
+Choose **Join table → Files → Add files…**. Select **Send a copy** for a sheet and choose its player, even if they are offline. Return to this table using this browser so they can accept when they join. [How pending sends work](files.md#send-a-copy)
 
 ## Prepare a map during play
 
@@ -37,7 +37,7 @@ To move a workspace, choose **Leave table** to disconnect the GM, then choose **
 
 ## Move a game to another machine
 
-You are responsible for keeping a private backup of the campaign folder. **Game settings → Game → Move campaign to another computer…** shows the exact folder. Use a Chromium-based browser with a workspace on the other computer.
+You are responsible for keeping a private backup of the campaign folder. **Game settings → Files & Storage → Campaign backup & transfer** shows the exact folder. Use a Chromium-based browser with a workspace on the other computer.
 
 1. Leave the table and close the campaign.
 2. Copy the whole `games/<game id>/` folder into the other workspace’s `games/` folder. This preserves invitations, settings, files, player backups, board and logs. Keep pending sends in mind. They stay in the original browser.

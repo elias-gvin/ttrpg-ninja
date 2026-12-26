@@ -237,48 +237,19 @@ describe('messages', () => {
 
 describe('file messages (N11)', () => {
   const base = { app: 'table', v: PROTOCOL, from: 'p_1' };
-  it('takes a well-formed request and rebuilds it from checked fields only', () => {
-    const r = parse({ ...base, t: 'freq', id: 'f1', op: 'read', name: 'Sheet.md', person: 'gm', extra: 'x' });
-    expect(r).toEqual({ ok: true, msg: { ...base, t: 'freq', id: 'f1', op: 'read', name: 'Sheet.md' } });
-    expect(parse({ ...base, t: 'freq', id: 'f1', op: 'list', name: '../x.md' })).toEqual({ ok: true, msg: { ...base, t: 'freq', id: 'f1', op: 'list' } });
+  it.each([
+    { t: 'freq', id: 'f', op: 'list' },
+    { t: 'fres', id: 'f', ok: true, files: [] },
+    { t: 'fpart', id: 'f', i: 0, n: 1, data: 'AAAA' },
+  ])('rejects retired file message $t', packet => {
+    expect(parse({ ...base, ...packet }).ok).toBe(false);
   });
   it('the directory contains only seat IDs and display names', () => {
     const seat = { id: 'p_abc', name: 'Pat' };
     expect(parse({ ...base, t: 'seats', seats: [{ ...seat, key: 'secret' }] })).toEqual({ ok: true, msg: { ...base, t: 'seats', seats: [seat] } });
     for (const bad of [null, { ...seat, id: 'gm' }, { ...seat, name: 7 }]) expect(parse({ ...base, t: 'seats', seats: [bad] }).ok).toBe(false);
   });
-  it('refuses names with folders, unknown kinds, unknown operations and oversized writes', () => {
-    for (const bad of [
-      { op: 'read', name: '../gm/secret.md' },
-      { op: 'read', name: 'a/b.md' },
-      { op: 'read', name: 'page.html' },
-      { op: 'read' },
-      { op: 'rename', name: 'a.md', to: '..\\b.md' },
-      { op: 'chmod', name: 'a.md' },
-      { op: 'delete', name: 'a.md' },
-      { op: 'rename', name: 'a.md', to: 'b.md' },
-      { op: 'write', name: 'a.md', bytes: 1 },
-      { op: 'write', name: 'a.md', bytes: 99_000_000 },
-      { op: 'write', name: 'a.md' },
-      { op: 'write', name: 'a.md', bytes: 1, base: 'x' },
-      // More than a note may be (review of N11): refused before any bytes come.
-      { op: 'write', name: 'a.md', bytes: 200_001 },
-    ]) expect(parse({ ...base, t: 'freq', id: 'f1', ...bad })).toEqual({ ok: false, reason: 'malformed' });
-  });
-  it('checks answers and pieces', () => {
-    expect(parse({ ...base, t: 'fres', id: 'f1', ok: true, files: [{ name: 'a.md', bytes: 1, at: 2 }] }).ok).toBe(true);
-    expect(parse({ ...base, t: 'fres', id: 'f1', ok: false, error: 'changed', entry: { name: 'a.md', bytes: 1, at: 2 } }).ok).toBe(true);
-    expect(parse({ ...base, t: 'fres', id: 'f1', ok: false, error: 'nope' }).ok).toBe(false);
-    expect(parse({ ...base, t: 'fres', id: 'f1', ok: true, files: [{ name: '../a.md', bytes: 1, at: 2 }] }).ok).toBe(false);
-    // A list cut at 1000 says how many more (review of N11).
-    expect(parse({ ...base, t: 'fres', id: 'f1', ok: true, files: [], more: 5 })).toMatchObject({ ok: true, msg: { more: 5 } });
-    expect(parse({ ...base, t: 'fres', id: 'f1', ok: true, files: [], more: -1 }).ok).toBe(false);
-    expect(parse({ ...base, t: 'fres', id: 'f1', ok: false, error: 'busy' }).ok).toBe(true);
-    expect(parse({ ...base, t: 'fres', id: 'f1', ok: true, files: Array.from({ length: 1001 }, (_, i) => ({ name: `n${i}.md`, bytes: 1, at: 2 })) }).ok).toBe(false);
-    expect(parse({ ...base, t: 'fpart', id: 'f1', i: 0, n: 2, data: 'AAAA' }).ok).toBe(true);
-    expect(parse({ ...base, t: 'fpart', id: 'f1', i: 2, n: 2, data: 'AAAA' }).ok).toBe(false);
-    expect(parse({ ...base, t: 'fpart', id: 'f1', i: 0, n: 100_000, data: 'AAAA' }).ok).toBe(false);
-  });
+
 });
 
 describe('table periods', () => {

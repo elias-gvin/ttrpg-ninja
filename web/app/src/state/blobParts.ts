@@ -2,7 +2,7 @@ import { base64ToBlob, blobToBase64, PART_CHARS, partsFor } from './chat';
 
 type Piece = { i: number; n: number; data: string };
 
-/** Chat and legacy reads push the same base64 pieces. The caller owns authorization
+/** Chat sends base64 pieces. The caller owns authorization
  * and cancellation. Yield between batches to leave room for audio. */
 export async function sendBlobParts(blob: Blob, send: (piece: Piece) => boolean) {
   const b64 = await blobToBase64(blob);

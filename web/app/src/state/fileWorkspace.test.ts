@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { FileWorkspace } from './fileWorkspace';
 import { FilesHost, memoryDisk } from './files';
 
@@ -98,13 +98,22 @@ it('cannot send a photo to a different folder if storage switches during image p
   expect(await files.fileList()).toEqual([]);
 });
 
-it('keeps a legacy import tied to the location that requested it', async () => {
-  let host = new FilesHost(memoryDisk());
-  const files = new FileWorkspace(() => ({ host, who: 'p_1', gm: false }), () => {});
-  const importing = files.importLegacy('Old.md', { request: async () => ({ ok: true, blob: new Blob(['old']) }) });
-  expect(files.storageBlocked).toBeTruthy();
-  host = new FilesHost(memoryDisk());
-  await expect(importing).rejects.toThrow('Storage changed');
-  expect(files.storageBlocked).toBe('');
-  expect(await files.fileList()).toEqual([]);
+it('clears only the receipt five seconds after the last delivery', async () => {
+  vi.useFakeTimers();
+  try {
+    const host = new FilesHost(memoryDisk());
+    const files = new FileWorkspace(() => ({ host, who: 'p_1', gm: false }), () => {});
+    await files.refresh();
+    await files.receive('First.md', new Blob(['one']), true);
+    vi.advanceTimersByTime(4000);
+    await files.receive('Second.md', new Blob(['two']), true);
+    await files.refresh();
+    vi.advanceTimersByTime(1000);
+    expect(files.lastCopy).toBe('Second.md');
+    vi.advanceTimersByTime(4000);
+    expect(files.lastCopy).toBe('');
+    expect(files.isNew('Second.md')).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
 });

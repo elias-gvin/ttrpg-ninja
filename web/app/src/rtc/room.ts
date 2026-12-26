@@ -104,12 +104,17 @@ const QUIET_AFTER_MS = 6000;
 /** The network library gives up on a dead connection after about half a minute; this is for one it never reports. */
 export const LOST_AFTER_MS = 45_000;
 
+type VersionMismatch = 'older-version' | 'newer-version';
+
 export class Room {
   readonly peers = new Map<string, Peer>();
   status: RoomStatus = 'connecting';
-  /** Set when a peer runs a newer version of the site than this page. */
-  newerVersionSeen = false;
-  olderVersionSeen = false;
+  // A mismatch may arrive before admission, even from a switch request without a seat.
+  private readonly mismatches = new Map<string, { reason: VersionMismatch; at: number }>();
+  get versionMismatch(): VersionMismatch | undefined {
+    for (const peer of this.mismatches.values()) if (peer.reason === 'newer-version') return peer.reason;
+    return this.mismatches.size ? 'older-version' : undefined;
+  }
   /** Called after anything above changed. */
   onChange: () => void = () => undefined;
   /** Messages the room itself does not handle (hello, roster, ...), with the sender's connection ID. */
@@ -657,11 +662,16 @@ export class Room {
     if (uuid) this.gate.gone(uuid);
   }
 
-  private versionWarning(reason: 'older-version' | 'newer-version') {
-    const flag = reason === 'older-version' ? 'olderVersionSeen' : 'newerVersionSeen';
-    if (this[flag]) return;
-    this[flag] = true;
-    this.onChange();
+  private versionWarning(uuid: string, reason?: VersionMismatch) {
+    const previous = this.mismatches.get(uuid);
+    if (reason) this.mismatches.set(uuid, { reason, at: Date.now() });
+    else this.mismatches.delete(uuid);
+    if (previous?.reason !== reason) this.onChange();
+  }
+
+  private bindPeer(peer: Peer, uuid: string) {
+    if (peer.uuid && peer.uuid !== uuid) this.mismatches.delete(peer.uuid);
+    peer.uuid = uuid;
   }
 
   // A separate data-only viewer reaches the current publisher without
@@ -730,6 +740,7 @@ export class Room {
     this.musicWanted = null;
     this.music = null;
     this.gate.reset();
+    this.mismatches.clear();
     window.removeEventListener('pagehide', this.onPageHide);
     if (this.pinger) clearInterval(this.pinger);
     this.pinger = null;
@@ -802,6 +813,12 @@ export class Room {
     this.send(make<PingMsg>(this.opts.id, { t: 'ping' }));
     const now = Date.now();
     let changed = false;
+    for (const [uuid, warning] of this.mismatches) {
+      if (now - warning.at > LOST_AFTER_MS) {
+        this.mismatches.delete(uuid);
+        changed = true;
+      }
+    }
     for (const peer of this.peers.values()) {
       const quiet = now - peer.lastHeard;
       const link = quiet > LOST_AFTER_MS ? 'lost' : quiet > QUIET_AFTER_MS ? 'recovering' : 'ok';
@@ -830,6 +847,7 @@ export class Room {
   private drop(id: string): void {
     const p = this.peers.get(id);
     if (!p) return;
+    if (p.uuid) this.mismatches.delete(p.uuid);
     this.peers.delete(id);
     this.bigFor.delete(id);
     this.requests.delete(id);
@@ -865,7 +883,7 @@ export class Room {
         /* already gone */
       }
       known.stream = new MediaStream();
-      known.uuid = uuid;
+      this.bindPeer(known, uuid);
       // Their new page has not said how it draws this page's camera.
       this.bigFor.delete(id);
       this.requests.delete(id);
@@ -956,7 +974,7 @@ export class Room {
     on<{ streamID: string | null; uuid: string; info: { label?: string } }>('peerInfo', (d) => {
       if (!d.streamID || !this.isPerson(d.streamID)) return;
       const p = this.peer(d.streamID);
-      p.uuid = d.uuid;
+      this.bindPeer(p, d.uuid);
       if (d.info?.label && !p.name) p.name = d.info.label;
       this.onChange();
     });
@@ -977,7 +995,7 @@ export class Room {
       if (!d.streamID || !this.isPerson(d.streamID)) return;
       if (d.track.kind === 'video' && this.opts.saveData) { d.track.stop(); return; }
       const p = this.peer(d.streamID);
-      p.uuid = d.uuid;
+      this.bindPeer(p, d.uuid);
       p.lastHeard = Date.now();
       for (const old of p.stream.getTracks()) {
         if (old.kind === d.track.kind) p.stream.removeTrack(old);
@@ -1004,10 +1022,11 @@ export class Room {
         if (!('v' in d.data) || d.data.v !== PROTOCOL) {
           if (d.data.move === 'request') {
             send({move:'update'}, d.uuid);
-            this.versionWarning('v' in d.data && Number(d.data.v) > PROTOCOL ? 'newer-version' : 'older-version');
+            this.versionWarning(d.uuid, 'v' in d.data && Number(d.data.v) > PROTOCOL ? 'newer-version' : 'older-version');
           }
           return;
         }
+        this.versionWarning(d.uuid);
         void this.handoff.receive(d.data, d.uuid, send, () => {
           if (this.sdk !== sdk) return;
           this.seat = 'moved';
@@ -1019,16 +1038,17 @@ export class Room {
       }
       const r = parse(d.data);
       if (!r.ok) {
-        if (r.reason === 'older-version' || r.reason === 'newer-version') this.versionWarning(r.reason);
+        if (r.reason === 'older-version' || r.reason === 'newer-version') this.versionWarning(d.uuid, r.reason);
         return;
       }
+      this.versionWarning(d.uuid);
       const msg = r.msg;
       if (!this.isPerson(msg.from)) return;
       const p = this.peers.get(msg.from);
       // Only believe "from" when the message came over that person's own connection.
       if (!p || (p.uuid && p.uuid !== d.uuid)) return;
       if (msg.t === 'bye') return this.drop(msg.from);
-      p.uuid = d.uuid;
+      this.bindPeer(p, d.uuid);
       p.lastHeard = Date.now();
       let changed = p.link !== 'ok';
       p.link = 'ok';
@@ -1058,6 +1078,7 @@ export class Room {
 
     // The SDK gave up on a connection (or got its own bye).
     on<{ uuid: string; type?: string }>('peerDisconnected', (d) => {
+      this.versionWarning(d.uuid);
       // Before admission the publisher connection is the only one we have.
       if (this.admitted && d.type === 'publisher') return;
       if (d.uuid === this.screenUuid) return this.dropScreen(false);

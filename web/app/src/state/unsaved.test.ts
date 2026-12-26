@@ -8,11 +8,11 @@ class Problem extends Error {
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 describe('notes closed before they were saved (review of N11)', () => {
-  it('keeps the text and tries again while the GM page is away, until it is saved', async () => {
+  it('keeps the text and tries again while storage is unavailable, until it is saved', async () => {
     let up = false;
     const saved: string[] = [];
     const notes = new UnsavedNotes(async (name, text, base) => {
-      if (!up) throw new Problem('away');
+      if (!up) throw new Problem('failed');
       saved.push(`${name}:${text}:${base}`);
       return { name, bytes: text.length, at: 9 } as FileEntry;
     }, (e) => (e as Problem).code, 20);
