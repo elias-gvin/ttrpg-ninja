@@ -25,8 +25,12 @@ Processing runs locally. The processed feed is capped at 1280 × 720, and other 
 
 ## Change the call quality
 
-The GM controls game-wide **Call quality** in **Game settings**. The default **Auto** profiles choose settings for ordinary calls. At the table, set a target resolution under **My settings → This device → Camera**. Use **Advanced bandwidth limits** for upload and download limits on this device. Restart the camera to apply its capture resolution. **Connection statistics** shows requested caps and measured traffic. The GM can also find these controls in **Game settings → Audio & Video**. A quality profile is a request and actual results depend on the sender and connection.
+The GM sets **Game settings → Call Quality** for everyone. Changes apply during the call. **Auto** adjusts video to the number of people. Audio quality also applies to OBS.
 
-**Experimental** — deployments with adaptive bitrate let each device set a **Maximum upload speed** under **Advanced bandwidth limits**. It starts at **No limit** and changes apply the next time you join. With a number, the device keeps all the video it sends under it, and the GM's **Upload priority** can favour the call or OBS. The optional camera relay requires a configured server and explicit opt-in. The normal call uses peer connections and may need a relay for connectivity. On any device, use [Low bandwidth mode](players.md#low-bandwidth-mode) at entry or under **My settings → This device** to keep playing with voice, chat and the board.
+- **Audio & Video → Video limits on this device** can reduce what this browser sends to each viewer or receives from each sender. These limits apply when you next join. You can also find them in **My settings** at the table.
+- **People → ⋮ → Limit incoming video…** makes an invitation with a ceiling on what its recipient receives. For example, a **Low** link receives at most Low even in a High call. A High link cannot raise a Low call. The other invitations stay unchanged.
+- **Camera resolution** controls capture. Restart your camera to apply it. **Connection statistics** shows requested caps and measured traffic.
+
+**Experimental** — deployments with adaptive bitrate let each device set a **Maximum upload speed** under **Video limits on this device**. It starts at **No limit** and changes apply the next time you join. With a number, the device keeps all the video it sends under it, and the GM's **Upload priority** can favour the call or OBS. The optional camera relay requires a configured server and explicit opt-in. The normal call uses peer connections and may need a relay for connectivity. On any device, use [Low bandwidth mode](players.md#low-bandwidth-mode) at entry or under **My settings → This device** to keep playing with voice, chat and the board.
 
 [Fix call audio](troubleshooting.md) · [Set recording quality](recording.md#choose-a-quality-profile)

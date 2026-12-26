@@ -107,7 +107,12 @@ export function TableControls({ session, media, gmMusic, watch, covered, active,
           </button>
           {open === 'show' && (
             <div className="popover up show-menu" data-menu="show" role="menu">
-              {!session.boardHidden && <button className={'item' + (session.boardLive ? ' current' : '')} data-act="board-open" disabled={session.loadingBoard} role="menuitemradio" aria-checked={session.boardLive} onClick={() => { setOpen(null); void session.openBoard(); }}><BoardIcon size={18} />Board</button>}
+              {session.boardHidden ? (
+                <button className="item" data-act="board-show" disabled={!session.canRevealBoard} role="menuitem"
+                  onClick={() => { setOpen(null); session.setBoardHidden(false); }}>
+                  <BoardIcon size={18} />Show board to players
+                </button>
+              ) : <button className={'item' + (session.boardLive ? ' current' : '')} data-act="board-open" disabled={session.loadingBoard} role="menuitemradio" aria-checked={session.boardLive} onClick={() => { setOpen(null); void session.openBoard(); }}><BoardIcon size={18} />Board</button>}
               <button className={'item' + (session.boardHidden ? ' current' : '')} data-act="board-private" role="menuitemradio"
                 aria-checked={session.boardHidden} onClick={() => { setOpen(null); void session.openBoard('hidden'); }}>
                 <HiddenBoardIcon size={18} />{session.boardHidden ? 'Board hidden' : 'Prepare board privately'}

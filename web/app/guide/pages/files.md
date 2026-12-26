@@ -6,8 +6,8 @@ Your working files live on your device. Each permanent player has a separate col
 
 1. Open **Files** when you need it. Choose **Choose folder…** where supported or **Use this browser** on any device. Clearing site data can erase browser files and pending sends.
 2. Check **Back up my files to the GM** before adding anything private. The GM can read those copies. You can turn backup off here or later in **File settings**.
-3. Choose **New note** for a Markdown note or character sheet. **Add files…** accepts pictures, PDFs and Markdown notes up to 10 MB each. GMs can also keep larger PDFs, boards and music locally. See **File limits** for accepted types and sizes.
-4. **Saved on this device** confirms the local save. Check the separate backup status at the top of the file list. If saving fails, download or copy your text before leaving. **Versions** restores earlier text to a separate file. For long notes, choose **Read** to preview and **Edit** to keep writing.
+3. Choose **New note** for a Markdown note or character sheet. **Add files…** accepts pictures, PDFs and Markdown notes up to 10 MB each. GMs can also keep larger PDFs, boards and music locally. Hover over **Add files…** or drag a file over the panel to see the limits.
+4. **Saved on this device** confirms the local save. **✓ GM** beside a file means the GM has confirmed this version. Without a check, its backup is unconfirmed. If saving fails, download or copy your text before leaving. **Versions** restores earlier text to a separate file. For long notes, choose **Read** to preview and **Edit** to keep writing.
 
 Close the file and choose **File settings → Files & Storage → Change file location…** to switch folders. **Copy files and switch** copies files, versions and removed files to an empty destination. **Use destination as it is** opens what’s already there. Your original files stay where they were. The two locations change independently. If you lose permission, choose **Reconnect folder**.
 
@@ -33,7 +33,7 @@ The GM keeps readable copies in the campaign folder. Each browser remembers your
 
 - **Waiting for GM** means your local files are still available. Return together to complete backup or recovery.
 - In **Low bandwidth mode**, choose **Back up now** to send pending changes.
-- For a partial backup, open the status to see skipped files or errors. Notes, pictures and PDFs have size limits. A full backup folder or a name that differs only in capital letters can also prevent a backup. **Last complete backup** shows when all eligible local files were confirmed with none skipped.
+- For a partial backup, open **Recover files** to see skipped files or errors. Notes, pictures and PDFs have size limits. A full backup folder or a name that differs only in capital letters can also prevent a backup. **Last complete backup** shows when all eligible local files were confirmed with none skipped.
 - If the app asks for a new personal link, the current link cannot verify the GM. Ask the GM to copy your link again from **Game settings → People**. You can still play with the old link.
 
 ### Recover files
@@ -41,8 +41,8 @@ The GM keeps readable copies in the campaign folder. Each browser remembers your
 Switching devices moves your seat. Your files stay on the original device. On the new device, choose a file location and open **Files → Recover files** while the GM is at the table. If backup is off, choose **Check for GM backups**. This leaves uploads off.
 
 - **Missing files** can be restored together or individually. If space is limited, choose the files you need first.
-- **Review differences** shows the dates and sizes of two versions. **Keep both** saves the GM copy separately. The other actions explicitly replace either the local file or the GM backup. With uploads off, you can still save the GM copy separately.
-- **Remove from this device** moves the local file to `removed-files`. The next successful backup can move the matching GM copy to **Deleted files**. Up to 100 deleted files per seat remain recoverable for up to 30 days. Other devices keep their copies and can back them up again.
+- If versions differ, **Recover files** shows both dates and sizes. **Keep both** saves the GM copy separately. The other actions explicitly replace either the local file or the GM backup. With uploads off, you can still save the GM copy separately.
+- **Remove from this device** moves the local file to `removed-files`. The next successful backup can move the matching GM copy to **Deleted files**. Up to 100 deleted files per seat remain recoverable for up to 30 days. Even with an empty file list, check **Recover files → Deleted files**. Other devices keep their copies and can back them up again.
 - **Previous versions** restores the last GM copy before a change as a separate file. The editor’s **Versions** shows local note history.
 
 ### Manage the campaign folder

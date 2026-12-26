@@ -1115,7 +1115,11 @@ describe('screen share, theme and names during the game', () => {
 
   it('the GM\'s switch for big pictures reaches every page, and goes away again', async () => {
     const t = await table();
-    expect(t.a.bigAvatars).toBe(false);
+    for (const s of [t.gm, t.a, t.w]) expect(s.bigAvatars).toBe(true);
+    game = { ...game, bigAvatars: undefined };
+    t.gm.recheck();
+    await settle();
+    for (const s of [t.gm, t.a, t.w]) expect(s.bigAvatars).toBe(false);
     game = { ...game, bigAvatars: true };
     t.gm.recheck();
     await settle();
@@ -1957,6 +1961,9 @@ describe('the board (N10)', () => {
       viewer.setBoardHidden(false);
       expect(viewer.boardHidden).toBe(true);
     }
+    gm.setBoardHidden(false);
+    expect(gm.boardHidden).toBe(true);
+    gm.setBoardReady(true);
     const opening = gm.openOnBoard('surprise.excalidraw', new File(['{}'], 'surprise.excalidraw'));
     gm.setBoardHidden(false);
     expect(gm.boardHidden).toBe(true);
@@ -1990,6 +1997,7 @@ describe('the board (N10)', () => {
   it('hiding cancels pending delivery, pauses drawing and recovers even if a viewer misses the hidden roster', async () => {
     const {gm, a, b, ann} = await table();
     await gm.openBoard();
+    gm.setBoardReady(true);
     gm.boardHost.setScene([el('old')], {});
     a.wantBoard(true);
     b.wantBoard(true);

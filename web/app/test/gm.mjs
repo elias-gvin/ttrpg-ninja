@@ -185,13 +185,13 @@ try {
 
   await check('settings list only sections, with separate streams available in Recording & Logs', async () => {
     const ids = await gm.$$eval('.gs-nav [data-nav]', nodes => nodes.map(n => n.dataset.nav));
-    if (ids.join() !== 'people,files,you,devices,look,quality,recording,game') throw new Error('navigation: ' + ids);
+    if (ids.join() !== 'people,you,look,devices,quality,recording,files,game') throw new Error('navigation: ' + ids);
     await click(gm, '.gs-nav [data-nav=files]');
     if (!await has(gm, '[data-anchor=files] [data-backups]') || await has(gm, '[data-gm-row] [data-act=files]')) throw new Error('file settings must be separate');
     await click(gm, '.gs-nav [data-nav=recording]');
-    for (const state of ['true', 'false']) {
+    for (const state of [true, false]) {
       await click(gm, '[data-act=streams]');
-      await until('streams expanded=' + state, async () => (await attr(gm, '[data-act=streams]', 'aria-expanded')) === state, 3000);
+      await until('streams expanded=' + state, async () => (await has(gm, 'details[data-anchor=streams][open]')) === state, 3000);
     }
   });
 

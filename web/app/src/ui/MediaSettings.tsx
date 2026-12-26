@@ -36,10 +36,10 @@ export function MediaSettings({ session, watch }: { session: Session | null; wat
   const { prefs, save } = useMediaPrefs();
   return <div className="gs-rows media-settings">
     <details className="file-options media-options">
-      <summary>Advanced bandwidth limits</summary>
-      <small>Video limits apply the next time you join.</small>
+      <summary>Video limits on this device</summary>
+      <small>Lower video quality on this device only. Changes apply the next time you join.</small>
       {(['sendLimit','receiveLimit'] as const).map(key => watch && key === 'sendLimit' ? null :
-        <label key={key}>{key === 'sendLimit' ? 'Send per connection' : 'Receive per connection'}
+        <label key={key}>{key === 'sendLimit' ? 'Send to each viewer' : 'Receive from each sender'}
           <select value={prefs[key] ?? ''} onChange={e => save({[key]:e.target.value || undefined})}>
             <option value="">No extra limit</option>
             <option value="low">Low</option><option value="balanced">Balanced</option><option value="high">High</option>
@@ -52,7 +52,7 @@ export function MediaSettings({ session, watch }: { session: Session | null; wat
             {UPLOAD_CHOICES.map(n => <option key={n} value={n}>{n/1000} Mbps</option>)}
           </select>
         </label>
-        <small>Limits outgoing video from this device across all viewers. Set a limit if your connection struggles during calls.</small>
+        <small>One limit for all video you send, including OBS. Leave it off unless your upload struggles.</small>
       </>}
     </details>
     {session && <Network session={session} watch={watch} />}

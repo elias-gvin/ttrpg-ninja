@@ -64,8 +64,10 @@ try {
   await page.waitForFunction(() => JSON.parse(window.saved).elements.length === 2);
   await page.evaluate(() => window.mountBoard(false));
   await page.waitForSelector('[data-board]', { hidden: true });
+  assert.equal(await page.evaluate(() => window.boardReady), false);
   await page.evaluate(() => window.mountBoard(true));
   await page.waitForSelector('[data-board][data-els="2"]');
+  await page.waitForFunction(() => window.boardReady);
   // Give an accidental second import time to autosave.
   await new Promise(resolve => setTimeout(resolve, 1600));
   assert.equal(await page.evaluate(() => JSON.parse(window.saved).elements.length), 2);
@@ -266,7 +268,16 @@ try {
   // An ordinary file in the game folder, and not one of the GM's own files.
   assert.equal(await backed('', 'Sheet.md'), 'sent');
   assert.deepEqual(await page.evaluate(() => gmPage.files.workspace.fileList()), []);
-  assert.match(await page.$eval('[data-backup-line]', el => el.textContent), /Backed up to GM/);
+  const confirmedSheet = '[data-file="Sheet.md"] .files-backed';
+  await page.waitForSelector(confirmedSheet, { visible: true });
+  assert.match(await page.$eval(confirmedSheet, el => el.getAttribute('aria-label')), /backed up to the GM/);
+  assert.equal(await page.$('[data-backup-line], .files-limits'), null);
+  await page.type('textarea[data-file-text]', 'x');
+  await page.waitForSelector(confirmedSheet, { hidden: true });
+  await page.keyboard.press('Backspace');
+  await page.waitForSelector('[data-file-save=saved]');
+  await page.evaluate(() => ann.files.backup.backUpNow());
+  await page.waitForSelector(confirmedSheet, { visible: true });
   // A change keeps the version from before it. A deleted file is set aside and can be fetched back.
   const step = async (work, done, what) => {
     await page.evaluate(work);
@@ -292,6 +303,10 @@ try {
   await step(() => ann.files.workspace.fileWrite('Twice.md', new Blob(['mine'])), async () => await backed('', 'Twice.md') === 'mine', 'a second file goes up');
   await page.evaluate(id => gmBackups.write(id, '', 'Twice.md', new Blob(['from the other device'])), annId);
   await step(() => {}, () => page.evaluate(() => ann.files.backup.conflicts.some(c => c.name === 'Twice.md')), 'the difference is asked about');
+  await page.evaluate(() => ann.files.workspace.refresh());
+  await page.waitForSelector('[data-file="Twice.md"]');
+  assert.equal(await page.$('[data-file="Twice.md"] .files-backed'), null);
+  assert.ok(await page.$(confirmedSheet));
   assert.deepEqual([await local('Twice.md'), await backed('', 'Twice.md')], ['mine', 'from the other device']);
   await page.evaluate(() => ann.files.backup.keep('Twice.md', 'theirs'));
   await page.waitForFunction(() => !ann.files.backup.busy && !ann.files.backup.conflicts.length, { timeout: 12000 });

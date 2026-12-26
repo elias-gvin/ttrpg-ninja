@@ -692,6 +692,12 @@ export class Session {
   get boardOn() { return this.boardState !== false; }
   get boardHidden() { return this.boardState === 'hidden'; }
   get boardLive() { return this.boardState === true; }
+  private boardReady = false;
+  get canRevealBoard() { return this.isGm && this.boardHidden && this.boardReady && !this.loadingBoard; }
+  setBoardReady(ready: boolean) {
+    this.boardReady = ready;
+    this.emit();
+  }
   layer = emptyLayer();
   private ink = '';
   private inkHistory = new InkHistory();
@@ -765,7 +771,7 @@ export class Session {
   }
 
   setBoardHidden(hidden: boolean): void {
-    if (!this.isGm || !this.boardOn || this.boardHidden === hidden || (!hidden && this.loadingBoard)) return;
+    if (!this.isGm || !this.boardOn || this.boardHidden === hidden || (!hidden && !this.canRevealBoard)) return;
     this.presentBoard(hidden);
   }
 

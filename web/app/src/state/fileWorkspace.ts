@@ -185,7 +185,10 @@ export class FileWorkspace {
   private async write(req: Extract<FileReq, { op: 'write' }>, blob: Blob): Promise<FileEntry> {
     const r = await this.ask(req, blob);
     if (!r.entry) throw new FileProblem('failed');
-    this.seen?.add(r.entry.name);
+    const entry = r.entry;
+    this.seen?.add(entry.name);
+    // Keep an open note's row on the version just saved, even in the wide view.
+    if (this.files && req.base !== undefined) this.files = this.files.map(f => f.name === entry.name ? entry : f);
     if (r.historyWarning) {
       this.historyWarning = `Saved “${req.name}”, but its local history could not be updated. Check disk space and folder permissions.`;
       this.changed();

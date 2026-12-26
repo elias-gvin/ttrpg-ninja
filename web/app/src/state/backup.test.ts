@@ -129,6 +129,39 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe('backup to the GM', () => {
+  it('confirms only the matching version on the current device and verified connection', async () => {
+    const t = table();
+    const ann = t.device({ 'Sheet.md': 'one', 'Other.md': 'kept' });
+    const row = { name: 'Sheet.md', at: ann.disk.get('Sheet.md')!.at, bytes: 3 };
+    await ann.done();
+    expect(ann.backup.isBackedUp(row)).toBe(true);
+    expect(ann.backup.isBackedUp({ ...row, at: row.at + 1 })).toBe(false);
+    expect(ann.backup.isBackedUp({ ...row, bytes: 4 })).toBe(false);
+    ann.write(row.name, 'two');
+    ann.backup.localChange(row.name);
+    expect(ann.backup.isBackedUp(row)).toBe(false);
+    expect(ann.backup.isBackedUp({ name: 'Other.md', at: ann.disk.get('Other.md')!.at, bytes: 4 })).toBe(true);
+    await ann.done();
+    const updated = { ...row, at: ann.disk.get(row.name)!.at };
+    expect(ann.backup.isBackedUp(updated)).toBe(true);
+    t.link.gm = false;
+    expect(ann.backup.isBackedUp(updated)).toBe(false);
+  });
+
+  it('keeps recovery available with no files on this device', async () => {
+    const t = table();
+    const ann = t.device({ 'Sheet.md': 'one' });
+    await ann.done();
+    ann.disk.clear();
+    ann.backup.localChange('Sheet.md');
+    await ann.done();
+    expect(ann.backup.summary).toBe('No files on this device.');
+    expect(ann.backup.gone.map(file => file.name)).toEqual(['Sheet.md']);
+    ann.backup.restore(ann.backup.gone[0]);
+    await until('recovered', () => !ann.backup.busy);
+    expect(ann.texts()).toEqual({ 'Sheet.md': 'one' });
+  });
+
   it('updates restore capacity and recovery choices after a restore with uploads off', async () => {
     const t = table();
     await t.device({ 'Sheet.md': 'one' }).done();
@@ -937,6 +970,8 @@ describe('backup privacy and recovery', () => {
     ann.sit();
     await until('partial', () => ann.backup.confirmed === 1);
     expect(await t.text('', 'B.md')).toBe('fine');
+    expect(ann.backup.isBackedUp({ name: 'B.md', at: ann.disk.get('B.md')!.at, bytes: 4 })).toBe(true);
+    expect(ann.backup.isBackedUp({ name: 'A.md', at: ann.disk.get('A.md')!.at, bytes: 6 })).toBe(false);
     expect(ann.backup.error).toContain('A.md');
     expect(ann.backup.flags.last).toBeUndefined();
     t.folder.write = write;

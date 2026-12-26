@@ -4,7 +4,7 @@
 
 1. Choose **Show → Prepare board privately** to open the board hidden from the start. If you are already showing a map, open **Board controls** and check **Hide board from players** before making changes.
 2. Check for **Board hidden**. Players, guests, spectators and OBS board sources see “The GM is preparing the next scene…” even if they join now. You can draw, move the view or use **Open…** to choose a saved board. **Browse files…** starts in your GM files where the browser supports it. You can also choose an Excalidraw file elsewhere. Confirm **Replace board** to load it. The working board still autosaves.
-3. Review the whole scene. Choose **Show to players** when ready. Everyone receives the current scene and can explore beyond your viewport. Keep unrevealed rooms in a separate file.
+3. Review the whole scene. Choose **Show to players** on the board or **Show board to players** in the sharing menu when ready. Everyone receives the current scene and can explore beyond your viewport. Keep unrevealed rooms in a separate file.
 
 The session log records when you hide and show the board. Opening a file privately keeps its name out of the shared log. Hiding a board cannot take back anything people have already seen.
 

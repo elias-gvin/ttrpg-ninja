@@ -247,6 +247,14 @@ export function Table({ link, id, joined, onLeft, onMoved, onConflict, gmDraft, 
     if (next === 'files') setFilesWide((loadPrefs().filesSize ?? 'wide') === 'wide' && !showing);
     setPanel(next);
   };
+  const openFileSettings = (target?: 'recovery') => {
+    togglePanel('settings', true);
+    if (target === 'recovery') requestAnimationFrame(() => {
+      const recovery = document.querySelector<HTMLElement>('[data-settings] [data-backup] > summary');
+      recovery?.focus();
+      recovery?.scrollIntoView({ block: 'start' });
+    });
+  };
   const cameraSettings = () => {
     if (panel !== 'settings') togglePanel('settings');
     requestAnimationFrame(() => {
@@ -562,7 +570,7 @@ export function Table({ link, id, joined, onLeft, onMoved, onConflict, gmDraft, 
       )}
       <Chat recovery={draftRecovery} open={chatOpen} session={session} me={id} watch={watch} />
       {/* Files and notes (N11): the GM, and players with their own link; not guests or spectators. */}
-      {filesOpen && createPortal(<Files session={session} onSettings={onFileSettings ?? (() => togglePanel('settings', true))} size={wideFiles ? 'wide' : 'side'} onSize={phone ? undefined : filesSize} onClose={() => togglePanel('files')} />, filesHome)}
+      {filesOpen && createPortal(<Files session={session} onSettings={onFileSettings ?? openFileSettings} size={wideFiles ? 'wide' : 'side'} onSize={phone ? undefined : filesSize} onClose={() => togglePanel('files')} />, filesHome)}
       {filesOpen && !wideFiles && <div className="files-side" ref={holdFiles} />}
       {visible && panel === 'settings' && (
         <Settings

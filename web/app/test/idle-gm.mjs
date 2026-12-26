@@ -191,6 +191,10 @@ try {
   const guestKey = await page.$eval('[data-guest=guest] [data-link]', b =>
     new URLSearchParams(new URL(b.dataset.link).hash.slice(1)).get('k'));
   assert.ok(await page.$('[data-rec-quality=best]'));
+  const sections = ['people', 'you', 'look', 'devices', 'quality', 'recording', 'files', 'game'];
+  assert.deepEqual(await page.$$eval('[data-nav]', nodes => nodes.map(n => n.dataset.nav)), sections);
+  assert.deepEqual(await page.$$eval('[data-card]', nodes => nodes.map(n => n.dataset.card)), sections);
+  assert.ok(await page.$('[data-game-big-avatars]:checked'));
   assert.ok(await page.$('[data-set=cam] select[aria-label="Camera resolution"]'));
   assert.equal(await page.$eval('[data-set=upload-budget]', el => el.value), '');
   await checkProfile(page, 'gm-avatar');
@@ -308,19 +312,38 @@ try {
   assert.equal(fields(original).has('receive'), false);
   await page.keyboard.press('Escape');
 
+  await page.waitForSelector(row + ' .popover', { hidden: true });
+  const guest = '[data-guest=guest]';
+  const guestUrl = await page.$eval(guest + ' [data-link]', b => b.dataset.link);
+  await page.click(guest + ' .picker > button');
+  await page.click(guest + ' [data-act=link-options]');
+  await page.select(guest + ' dialog select', 'low');
+  const limited = await page.$eval(guest + ' [data-custom-link]', b => b.dataset.customLink);
+  assert.equal(fields(limited).get('receive'), 'low');
+  assert.equal(fields(limited).get('k'), fields(guestUrl).get('k'));
+  await page.keyboard.press('Escape');
+  await page.waitForSelector(guest + ' .popover', { hidden: true });
+  assert.equal(await page.$eval(guest + ' [data-link]', b => b.dataset.link), guestUrl);
+
   const fullTable = '[data-section=record-all]';
   const recordingLinks = () => page.$$eval('[data-card=recording] [data-link]', nodes => nodes.map(n => n.dataset.link));
   const beforeReset = await recordingLinks();
   assert.ok(beforeReset.length > 1);
   const options = await wait(fullTable + ' [data-act=link-options]');
-  assert.equal(await options.evaluate(button => button.textContent), 'Options…');
+  assert.equal(await options.evaluate(button => button.textContent), 'Copy with preset…');
+  assert.equal(fields(beforeReset[0]).has('receive'), false);
   await options.click();
   await wait(fullTable + ' dialog[open] select');
   await page.select(fullTable + ' dialog select', 'call');
   const obsCopy = await page.$eval(fullTable + ' [data-custom-link]', b => b.dataset.customLink);
   assert.equal(fields(obsCopy).get('receive'), 'call');
   await page.keyboard.press('Escape');
-  await act('streams');
+  await options.click();
+  assert.equal(await page.$eval(fullTable + ' dialog select', el => el.value), 'best');
+  await page.keyboard.press('Escape');
+  assert.deepEqual(await recordingLinks(), beforeReset);
+  await page.click('[data-act=streams]');
+  await page.click('[data-section=recording] summary');
   const presets = ['call','best','balanced','low'];
   for (const source of ['[data-stream=screen]', '[data-stream=faces]', '[data-stream]:has(.avatar)', '[data-section=recording]']) {
     await page.click(source + ' [data-act=link-options]');
@@ -336,7 +359,7 @@ try {
   await page.select('[data-rec-show]', 'sound');
   assert.equal(await page.$('[data-section=recording] [data-act=link-options]'), null);
   await page.select('[data-rec-show]', 'all');
-  await act('streams');
+  await page.click('[data-act=streams]');
   await act('new-rec-link');
   await wait('[data-act=new-rec-link-yes]');
   await page.keyboard.press('Escape');
@@ -575,7 +598,10 @@ try {
   await page.reload();
   await wait('[data-act=board-reveal]:enabled');
   assert.ok(await page.$('[data-act=show-menu][data-showing=hidden]'));
-  await act('board-reveal');
+  await act('show-menu');
+  await wait('[data-act=board-show]:enabled');
+  assert.equal((await record()).board, 'hidden');
+  await act('board-show');
   await wait('[data-act=show-menu][data-showing=board]');
   await wait('[data-board=gm] canvas.excalidraw__canvas:not(.interactive)');
   await page.waitForSelector('[data-board=gm][data-grid=false]');
@@ -823,6 +849,11 @@ try {
   await phone.waitForSelector('[data-act=file-settings]:disabled', { visible: true });
   assert.match(await phone.$eval('.files-head', el => el.innerText), /Close the file/);
   await phone.tap('[data-act=file-back]');
+  await phone.waitForSelector('[data-act=file-settings]:enabled', { visible: true });
+  await phone.tap('[data-act=recover-files]');
+  await phone.waitForFunction(() => document.activeElement?.matches('[data-backup] > summary'));
+  await phone.tap('[data-act=panel-close]');
+  await phone.tap('[data-act=files-toggle]');
   await phone.waitForSelector('[data-act=file-settings]:enabled', { visible: true });
   await phone.tap('[data-act=file-settings]');
   await phone.waitForSelector('[data-set=files] [data-act=files-change]', {visible:true});

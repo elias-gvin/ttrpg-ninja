@@ -13,13 +13,15 @@ A recording link is sensitive. Use **Reset recording links** if one leaks. A sou
 
 When the GM [hides the board](board.md), OBS browser sources that include the board and the built-in board recorder show a waiting message. Capturing the GM's window or desktop directly in OBS can still reveal private edits.
 
-Open **Separate streams** for **Board or shared screen**, **Faces**, **Sound only**, **Music only** and individual voices and cameras. The custom source builder controls tiles, names and audio. Individual links for a particular person are available for the GM and permanent seats.
+Open **Separate streams** for **Board or shared screen**, **Faces**, **Sound only**, **Music only** and individual voices and cameras. Expand **Custom OBS source** to choose tiles, names and audio. Individual links for a particular person are available for the GM and permanent seats.
 
 Select one **Sound only** for voices, music and shared audio, and keep the visual inputs silent. If you mix individual voices, use **Music only** for music and set shared audio deliberately. Keep duplicate sources out of your mix. **Music only** carries no voice. [Diagnose music without voices](troubleshooting.md#obs-has-music-but-no-voices).
 
 ## Choose a quality profile
 
-The default OBS video quality is **Best**. **Call** follows the call's quality while **Balanced** and **Low** trade detail or motion for bandwidth. **Options…** can put a specific video profile on a link. The regular copy button follows the game's OBS default. Audio-only links have no video profile.
+**Copy OBS link** and **Copy link** follow **OBS video default**, initially **Best**. Changing the default also affects open sources that follow it. **Call** follows the table’s video quality. **Balanced** and **Low** reduce bandwidth.
+
+Choose **Copy with preset…** to give one copy its own quality setting. For example, set the default to **Call** and copy the GM camera link with **Best**. The camera keeps Best when you change the default. Device limits and network conditions still apply. Audio-only links have no video preset.
 
 **Experimental** — when live stream reconfiguration is available, the GM can change quality for an active video source in the **Live** section. **Restore link settings** hands control back to the link. Requested limits and observed throughput can differ. Compare **Connection statistics** and play back a short recording after changing quality.
 

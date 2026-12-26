@@ -7,19 +7,24 @@ import { HiddenBoardIcon } from './icons';
 export function BoardControls({ session, ready }: { session: Session; ready: boolean }) {
   const [, refresh] = useState(0);
   useLayoutEffect(() => session.subscribe(() => refresh(n => n + 1)), [session]);
+  // Both reveal buttons must wait for the private scene to load successfully.
+  useLayoutEffect(() => {
+    if (!ready) return;
+    session.setBoardReady(true);
+    return () => session.setBoardReady(false);
+  }, [session, ready]);
   const hidden = session.boardHidden;
-  const loading = !ready || session.loadingBoard;
   const drawing = !!session.layer.scene;
   return <div className="marks-tools board-controls" onKeyDown={e => e.stopPropagation()}>
     {hidden && <div className="board-hidden">
       <span role="status"><HiddenBoardIcon size={16} />Board hidden</span>
-      <button type="button" className="primary" data-act="board-reveal" disabled={loading}
+      <button type="button" className="primary" data-act="board-reveal" disabled={!session.canRevealBoard}
         onClick={() => session.setBoardHidden(false)}>Show to players</button>
     </div>}
     <details>
       <summary>Board controls{!hidden && drawing && ' · Players can draw'}</summary>
       <label>
-        <input type="checkbox" data-hide-board checked={hidden} disabled={hidden && loading}
+        <input type="checkbox" data-hide-board checked={hidden} disabled={hidden && !session.canRevealBoard}
           onChange={e => session.setBoardHidden(e.target.checked)} />
         <span>Hide board from players
           <small>Prepare a scene privately. Players, spectators and OBS see a waiting message.</small>

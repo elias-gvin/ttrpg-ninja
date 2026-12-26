@@ -31,7 +31,7 @@ Choose **Show → Prepare board privately**, or check **Board controls → Hide 
 
 ## Change appearance or workspace
 
-Change your own layout, scale and appearance in **Settings** at the table. The GM can enforce a game theme in **Game settings → Appearance**, including colors and big avatars. An enforced theme applies to the game while your personal preference remains saved. Camera, mic, speakers and personal music volume belong to the browser on that device. A name and avatar belong to the game.
+Change your own layout, scale and appearance in **Settings** at the table. In **Game settings → Appearance**, the GM can enforce a theme and choose whether to show large avatars when cameras are off. New games start with large avatars enabled. Existing games keep their setting. An enforced theme applies to the game while your personal preference remains saved. Camera, mic, speakers and personal music volume belong to the browser on that device. A name and avatar belong to the game.
 
 To move a workspace, choose **Leave table** to disconnect the GM, then choose **Workspace → Change folder…**. Choose **Copy files and switch** to keep games and their contents in a new empty folder. Choose **Use destination as it is** to open another workspace as it stands. Back up the folder before moving important games.
 

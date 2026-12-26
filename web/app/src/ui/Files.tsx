@@ -1,6 +1,6 @@
 // The GM uses the workspace. Each permanent player has a separate local folder.
 import { cleanName, errorText, extsFor, allowed, kindOf, limitsLine, MAX_SHARED_BYTES, sameName, typeOf, type FileEntry, type FileError, type FileKind, fileMessage as words } from '../state/files';
-import { BackupNotice, BackupOptions, LocationChoice, Outbox, SendCopy } from './FileSharing';
+import { BackupOptions, LocationChoice, Outbox, SendCopy } from './FileSharing';
 import type { NoteVersion } from '../state/noteVersions';
 import { prepareFilePicture } from './filePicture';
 import { download } from './download';
@@ -44,7 +44,7 @@ function chooseFiles(exts: string[]): Promise<File[]> {
 }
 
 interface FilesProps {
-  onSettings?: () => void;
+  onSettings?: (target?: 'recovery') => void;
   session: Session;
   size: FilesSize;
   /** Switch between the wide and the side size; absent on a phone, which has the side panel only. */
@@ -98,7 +98,7 @@ export function Files(props: FilesProps) {
 }
 
 function FilesPanel({ session, size, onSize, onClose, onSettings }: FilesProps) {
-  const { workspace } = session.files;
+  const { workspace, backup } = session.files;
   const { unsaved, uploads, files, more, opened, rejected, historyWarning, lastCopy } = workspace;
   const adding = uploads.rows;
   const arrived = uploads.arrived;
@@ -186,9 +186,8 @@ function FilesPanel({ session, size, onSize, onClose, onSettings }: FilesProps) 
     void add([...e.dataTransfer.files]);
   };
 
-  /** What may be added and how large, made from the real limits (the GM, 2026-12-19: the cap must be obvious before picking a file). */
   const limits = limitsLine(isGm);
-  const limitsTitle = `${limits}. A bigger picture is made smaller to fit; a GIF cannot be.`;
+  const limitsTitle = `${limits}. Larger pictures shrink to fit. GIFs keep their original size.`;
   const going = (a: Adding) => (a.failed
     ? <span className="files-sub bad-text">⚠ Not added: {a.failed}</span>
     : <span className="files-sub">Saving on this device…</span>);
@@ -225,8 +224,14 @@ function FilesPanel({ session, size, onSize, onClose, onSettings }: FilesProps) 
             <span className="files-icon">{ICON[kind]}</span>
             <span className="files-what">
               <span className="files-fname">{f.name}</span>
-              {/* The arrived mark under the name, so the name keeps its room (it was cut to "Map of t…"). */}
-              <span className="files-sub">{sub}{arrived.has(f.name) && <span className="files-arrived" data-file-arrived> · ✓ {isGm ? "in the game's folder" : "saved on this device"}</span>}</span>
+              <span className="files-sub">
+                {sub}
+                {!kept && backup?.isBackedUp(f) &&
+                  <span className="files-backed" role="img" title="This version is backed up to the GM" aria-label="This version is backed up to the GM">
+                    ✓ GM
+                  </span>}
+                {arrived.has(f.name) && <span className="files-arrived" data-file-arrived> · ✓ {isGm ? "in the game's folder" : "saved on this device"}</span>}
+              </span>
             </span>
             {bad
               ? <span className="files-mark bad" data-file-unsaved="failed" title="Saving this note failed. Your text is kept on this page and is sent by itself.">⚠ Not saved</span>
@@ -270,7 +275,7 @@ function FilesPanel({ session, size, onSize, onClose, onSettings }: FilesProps) 
             <button className="quiet bad" data-act="file-delete-ok" onClick={() => { setDeleting(null); void run(() => workspace.fileDelete(f.name), f.name); }}>Remove from this device</button>{' '}
             <button className="quiet" onClick={() => setDeleting(null)}>Keep</button>
             <div className="small dim">The file moves to “removed-files”. Other devices keep their copies.
-              {session.files.backup?.canUpload && ' The next backup can move the GM’s copy to Deleted files for up to 30 days. Another device can back it up again.'}</div>
+              {backup?.canUpload && ' The next backup can move the GM’s copy to Deleted files for up to 30 days. Another device can back it up again.'}</div>
           </div>
         )}
         {!boardLocked && boarding === f.name && (
@@ -285,21 +290,17 @@ function FilesPanel({ session, size, onSize, onClose, onSettings }: FilesProps) 
     );
   };
 
-  const backup = session.files.backup;
 
   /** The list: who owns it, what can be done with it, then the files in groups. In the side size it gives way to an open file. */
   const listPart = (wide || !opened) && (
     <div className="files-col">
       {session.files.personal && (
-        <div className="files-own" data-files-own>
-          <button type="button" className="quiet" disabled={!!storageBlocked || !onSettings} onClick={onSettings}
-            title={storageBlocked || 'File location, backup and recovery'}>
-            <span>{session.files.personal.location}{files && ` · ${files.length + more} ${files.length + more === 1 ? 'file' : 'files'}`}</span>
-            {backup && <span role="status" data-backup-line>{backup.summary}</span>}
-            {onSettings && <strong>{backup ? 'Recover files' : 'File settings'} ›</strong>}
-          </button>
-          {backup?.canUpload && backup.paused && <button className="quiet" data-act="backup-now" onClick={() => backup.backUpNow()}>Back up now</button>}
-          {backup?.error && <span role="alert" className="bad-text">{backup.error}</span>}
+        <div className="files-own small dim" data-files-own>
+          <span className="grow">{session.files.personal.location}</span>
+          {backup && onSettings && <button className="quiet" data-act="recover-files" disabled={!!storageBlocked}
+            title={storageBlocked || 'Choose files to restore from the GM'} onClick={() => onSettings('recovery')}>
+            Recover files ›
+          </button>}
         </div>
       )}
       <div className="files-tools">
@@ -308,10 +309,6 @@ function FilesPanel({ session, size, onSize, onClose, onSettings }: FilesProps) 
         <span className="grow" />
         <button className="quiet" data-act="files-refresh" title="Read the list again" aria-label="Read the list again" disabled={!reachable} onClick={() => void workspace.refresh()}>↻</button>
       </div>
-      <details className="files-limits small dim">
-        <summary>File limits</summary>
-        <span data-files-limits title={limitsTitle}>{limits}</span>
-      </details>
       {naming !== null && (
         <form className="files-name" onSubmit={(e) => { e.preventDefault(); void createNote(naming); }}>
           <input autoFocus data-files-newname placeholder="Name of the note" value={naming} maxLength={90} onChange={(e) => setNaming(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setNaming(null); }} />
@@ -320,7 +317,13 @@ function FilesPanel({ session, size, onSize, onClose, onSettings }: FilesProps) 
         </form>
       )}
       <div className="files-list" data-files-list={files?.length ?? (reachable ? 'loading' : 'paused')}>
-        {onSettings && !storageBlocked && <BackupNotice session={session} onSettings={onSettings} />}
+        {backup?.error && <div role="alert" className="files-alarm">{backup.error}</div>}
+        {!!backup?.refused.size && !backup.error && <div role="status" className="small bad-text">{backup.status}</div>}
+        {backup && (!!backup.missing.length || !!backup.conflicts.length) &&
+          <div className="small dim" role="status">{backup.conflicts.length
+            ? 'Some files differ from the GM backup. Review them in Recover files.'
+            : 'The GM has files missing from this device.'}</div>}
+        {backup?.canUpload && backup.paused && <button className="quiet" data-act="backup-now" onClick={() => backup.backUpNow()}>Back up now</button>}
         <Outbox session={session} />
         {lastCopy && files?.some(f => f.name === lastCopy) &&
           <div role="status" className="file-options">Received “{lastCopy}”</div>}
@@ -403,7 +406,7 @@ function FilesPanel({ session, size, onSize, onClose, onSettings }: FilesProps) 
       <div className="chat-head files-head">
         <b>Files</b>
         <span className="grow" />
-        {onSettings && <button className="quiet" data-act="file-settings" disabled={isGm ? busy : !!storageBlocked} title={isGm ? undefined : storageBlocked} onClick={onSettings}>File settings</button>}
+        {onSettings && <button className="quiet" data-act="file-settings" disabled={isGm ? busy : !!storageBlocked} title={isGm ? undefined : storageBlocked} onClick={() => onSettings()}>File settings</button>}
         {!onSettings && session.files.personal && reachable && !changing && (
           <button className="files-change" data-act="files-change" disabled={!!storageBlocked}
             title={storageBlocked || 'Choose where to keep files'} onClick={() => setChanging(true)}>Change file location…</button>

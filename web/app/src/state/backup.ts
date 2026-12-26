@@ -1,7 +1,7 @@
 // Player backup and recovery. Only a verified GM can receive an upload.
 import { eligible, versionOf, type BackupBody, type Entry, type Limit, type Version } from '../protocol/backup';
 import { BackupChannel } from './backupChannel';
-import { compareFiles, emptyComparison, listing, type Collection, type Conflict } from './backupPlan';
+import { compareFiles, emptyComparison, listing, sameVersion, type Collection, type Conflict } from './backupPlan';
 import { MAX_FILES, MAX_LISTED, sameName, type FileEntry } from './files';
 import { LocalData } from './localData';
 import { digest } from './transfer';
@@ -88,6 +88,13 @@ export class Backup {
   get gone() { return this.comparison.gone; }
   get confirmed() { return this.comparison.confirmed; }
 
+  // A local edit invalidates just that file's hash. Other confirmed rows stay marked during the next scan.
+  isBackedUp(file: FileEntry) {
+    const local = this.versions.get(file.name);
+    return !!local && local.at === file.at && local.bytes === file.bytes && this.connection === this.io.gm()
+      && sameVersion(local, this.remote.files.get(file.name));
+  }
+
   constructor(private scope: string, private io: ClientIO) {
     this.key = backupChoice(scope).key;
     this.last = this.lastConfirmation();
@@ -109,9 +116,10 @@ export class Backup {
     if (this.error) return 'Backup needs attention';
     if (this.report.kind === 'restoring') return this.status;
     if (!this.flags.on) return 'Backup off on this device';
-    if (this.off) return 'GM backup unavailable';
-    if (this.covers) return 'Backed up to GM ✓';
-    if (this.report.kind === 'uploading' || this.report.kind === 'partial') return `${this.confirmed} of ${this.total} backed up`;
+    if (this.off) return 'GM has paused new backups';
+    if (this.covers) return 'All local files backed up';
+    if (this.report.kind === 'uploading') return 'Backup in progress';
+    if (this.report.kind === 'partial') return 'Backup incomplete';
     return this.paused ? 'Backup paused · Low bandwidth mode' : this.status || 'Checking GM backup…';
   }
 
@@ -398,7 +406,7 @@ export class Backup {
     } else if (this.confirmed < this.total) {
       this.report = { kind: 'partial', detail: this.confirmed + ' of ' + this.total + ' files backed up.' };
     } else if (!this.total) {
-      this.report = { kind: 'idle', detail: 'No files to back up yet.' };
+      this.report = { kind: 'idle', detail: 'No files on this device.' };
     } else {
       this.report = { kind: 'complete', detail: 'All your files are backed up.' };
       const now = Date.now();

@@ -75,10 +75,7 @@ export interface Game {
    * tint, both "#rrggbb". Absent: the plain dark or light theme (or none).
    */
   themeCustom?: { accent: string; tint: string };
-  /**
-   * Being tried (GM, 2026-12-17, not decided): with the camera off a person's picture
-   * fills most of their tile instead of a small circle.
-   */
+  /** New games use large pictures. An absent value in a saved game keeps small avatars. */
   bigAvatars?: boolean;
   priority?: import('../rtc/bandwidth').Priority;
   /** Backups of the players' files in this game's folder (F17). By default each seat gets 100 MB. */
@@ -130,6 +127,7 @@ export function newGame(name: string, now = new Date()): Game {
     password: randomId(12),
     gmId: 'gm_' + randomId(8),
     showPrivate: true,
+    bigAvatars: true,
     players: [],
     guestLinks: commonLinks([]),
     createdAt: now.toISOString(),

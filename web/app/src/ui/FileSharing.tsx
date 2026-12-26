@@ -153,43 +153,16 @@ function RestoreMissing({ backup }: { backup: Backup }) {
   </button>;
 }
 
-/** Actions worth showing next to the file list as soon as the GM answers. */
-export function BackupNotice({ session, onSettings }: { session: Session; onSettings: () => void }) {
-  const backup = session.files.backup;
-  if (!backup) return null;
-  const { missing, conflicts } = backup;
-  return <>
-    {missing.length > 0 && <div className="file-options" data-backup-notice="missing">
-      <span>The GM has files missing from this device.</span>
-      <div>
-        <RestoreMissing backup={backup} />{' '}
-        <button className="quiet" onClick={onSettings}>Review files</button>
-      </div>
-    </div>}
-    {conflicts.length > 0 && <div className="file-options" data-backup-notice="conflict">
-      <span>{conflicts.length === 1 ? `${conflicts[0].name} differs` : `${conflicts.length} files differ`} here and in your backup with the GM.</span>
-      <div><button className="primary" data-act="backup-choose" onClick={onSettings}>Review differences</button></div>
-    </div>}
-  </>;
-}
-
 export function BackupOptions({ session }: { session: Session }) {
   const backup = session.files.backup;
   if (!backup) return <BackupChoice session={session} />;
   const { conflicts, missing, gone, older, skipped, limit, busy } = backup;
-  const on = backup.flags.on;
+  const { on, last } = backup.flags;
+  const summary = backup.summary;
   const checkOnly = !backup.canUpload;
   return <details className="file-options backup-options" data-backup open>
-    <summary>Recover files · {backup.summary}</summary>
+    <summary>Recover files · {summary}</summary>
     <BackupChoice session={session} />
-    {on && !backup.flags.last && <small data-no-backup>No complete backup confirmed yet.</small>}
-    <div role="status" data-backup-status>{backup.status}</div>
-    {backup.flags.last !== undefined && <small data-backup-last>Last complete backup · {when(backup.flags.last)}</small>}
-    {limit && <small>{sizeText(backup.bytes)} here · GM storage limit {sizeText(limit.bytes)} · up to {limit.files} files</small>}
-    {on && skipped.length > 0 && <div data-backup-skipped>Not backed up · {skipped.join(', ')}</div>}
-    <button data-act="backup-now" disabled={busy} onClick={() => checkOnly ? backup.check() : backup.backUpNow()}>
-      {checkOnly ? 'Check for GM backups' : 'Back up now'}
-    </button>
     {conflicts.map(c => <div key={c.name} className="backup-choice" data-backup-conflict={c.name}>
       <b>{c.name} has two different versions</b>
       <small>This device · {when(c.mine.at)} · {sizeText(c.mine.bytes)}</small>
@@ -222,5 +195,15 @@ export function BackupOptions({ session }: { session: Session }) {
         Restore {f.name} · {when(f.at)}
       </button>)}
     </details>}
+    {on && !last && <small data-no-backup>No complete backup confirmed yet.</small>}
+    {backup.status && backup.status !== summary && !backup.covers &&
+      <div role="status" data-backup-status>{backup.status}</div>}
+    {on && <small>✓ GM beside a file means the GM confirmed that version.</small>}
+    {last !== undefined && <small data-backup-last>Last complete backup · {when(last)}</small>}
+    {limit && <small>{sizeText(backup.bytes)} here · GM storage limit {sizeText(limit.bytes)} · up to {limit.files} files</small>}
+    {on && skipped.length > 0 && <div data-backup-skipped>Not backed up · {skipped.join(', ')}</div>}
+    <button data-act="backup-now" disabled={busy} onClick={() => checkOnly ? backup.check() : backup.backUpNow()}>
+      {checkOnly ? 'Check for GM backups' : 'Back up now'}
+    </button>
   </details>;
 }

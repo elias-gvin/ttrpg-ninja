@@ -349,11 +349,9 @@ try {
 
   await check('the limits are told before a file is picked; too big or the wrong kind is said, naming the file (the GM, 2026-12-19)', async () => {
     await until('Ann\'s list', async () => (await listed(ann)) !== null, 10000);
-    const limits = (await text(ann, '[data-files-limits]')).trim();
-    if (!limits.includes('Notes (.md), pictures and PDFs up to 10 MB each')) throw new Error('limits under "Add files": ' + limits);
-    if (await has(ann, '[data-files-dropzone]')) throw new Error('permanent drop area duplicates the limits');
-    await click(ann, '.files-limits summary');
-    await until('limits visible on request', () => has(ann, '.files-limits[open] [data-files-limits]'), 3000);
+    const limits = await attr(ann, '[data-act=file-add]', 'title');
+    if (!limits.includes('Notes (.md), pictures and PDFs up to 10 MB each')) throw new Error('limits on "Add files": ' + limits);
+    if (await has(ann, '[data-files-dropzone], .files-limits')) throw new Error('permanent limits duplicate the hint');
     // The file dialog offers PDF (the GM, 02:29: "don't see pdfs when trying to add new file").
     const accept = await ann.evaluate(() => new Promise((resolve) => {
       const orig = HTMLInputElement.prototype.click;
@@ -373,7 +371,7 @@ try {
     });
     await until('the drop overlay', () => has(ann, '[data-files-drop-limits]'), 3000);
     const over = (await text(ann, '[data-files-drop-limits]')).trim();
-    if (over !== limits) throw new Error('overlay: ' + over);
+    if (!over || !limits.includes(over)) throw new Error('overlay: ' + over);
     await dropFile(ann, 'Big rules.pdf', 'bytes', 10_100_000);
     await until('Ann is told it is too big', async () => (await text(ann, '[data-files-note]')).includes('Big rules.pdf'), 5000);
     const big = (await text(ann, '[data-files-note]')).trim();

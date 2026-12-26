@@ -59,12 +59,12 @@ const base = () => location.origin + location.pathname;
 
 const sections = {
   people: 'People',
-  files: 'Files & Storage',
   you: 'Profile',
-  devices: 'Audio & Video',
   look: 'Appearance',
+  devices: 'Audio & Video',
   quality: 'Call Quality',
   recording: 'Recording & Logs',
+  files: 'Files & Storage',
   game: 'Manage Game',
 };
 const NAV = Object.keys(sections) as (keyof typeof sections)[];
@@ -75,7 +75,6 @@ export function GameSettings(p: Props) {
   const [picker, setPicker] = useState(false);
   const [creating, setCreating] = useState(games.length === 0);
   const [removing, setRemoving] = useState(false);
-  const [streamsOpen, setStreamsOpen] = useState(false);
   const [here, pin] = useHere(!!game && !creating);
   const readOnly = store.frozen(creating ? undefined : game?.id);
   const liveHere = !!game && p.liveGameId === game.id;
@@ -215,18 +214,8 @@ export function GameSettings(p: Props) {
                 <PrivateMessages game={game} readOnly={readOnly} onSave={p.onSave} />
               </Card>
 
-              <Card id="files">
-                <GmStorage session={liveHere ? p.session : null} key={game.id} store={store} game={game} readOnly={readOnly} />
-                {features.backup && <Backups key={'backups-' + game.id} store={store} game={game} readOnly={readOnly} onSave={p.onSave} />}
-              </Card>
-
               <Card id="you" sub="This game">
                 <You game={game} fallbackName={store.gmName} readOnly={readOnly} onSave={p.onSave} />
-              </Card>
-
-              <Card id="devices" sub="This device">
-                <DevicesCard key={game.id} live={liveHere} />
-                <MediaSettings session={liveHere ? p.session : null} />
               </Card>
 
               <Card id="look">
@@ -234,14 +223,25 @@ export function GameSettings(p: Props) {
                 <Look key={game.id} game={game} readOnly={readOnly} tableOpen={p.liveGameId !== null} onSave={p.onSave} />
               </Card>
 
-              <Card id="quality" sub="For everyone at the table">
+              <Card id="devices" sub="This device">
+                <DevicesCard key={game.id} live={liveHere} />
+                <MediaSettings session={liveHere ? p.session : null} />
+              </Card>
+
+              <Card id="quality" sub="Applies to everyone during the call. Device and invitation limits can lower video quality.">
                 <CallQuality game={game} readOnly={readOnly} onSave={p.onSave} />
               </Card>
 
-              <Card id="recording" sub="OBS links are watch-only and invisible to the table."
+              <Card id="recording" sub="OBS links can watch and listen without appearing at the table. Keep them private."
                 action={!readOnly && <ResetRecordingLinks key={game.id} game={game} onSave={p.onSave} />}>
-                <Recording key={game.id} game={game} session={liveHere ? p.session : null} readOnly={readOnly} open={streamsOpen} onOpen={setStreamsOpen} onSave={p.onSave} />
+                <Recording key={game.id} game={game} session={liveHere ? p.session : null} readOnly={readOnly} onSave={p.onSave} />
+                <div className="set-title">Game log · saved separately from OBS</div>
                 <GameLog game={game} readOnly={readOnly} session={liveHere ? p.session : null} onSave={p.onSave} />
+              </Card>
+
+              <Card id="files">
+                <GmStorage session={liveHere ? p.session : null} key={game.id} store={store} game={game} readOnly={readOnly} />
+                {features.backup && <Backups key={'backups-' + game.id} store={store} game={game} readOnly={readOnly} onSave={p.onSave} />}
               </Card>
 
               <Card id="game">
@@ -467,7 +467,7 @@ function You(p: { game: Game; fallbackName: string; readOnly: boolean; onSave: S
   );
 }
 
-function LinkOptions({ text, inMenu, defaultQuality }: { text: string; inMenu?: boolean; defaultQuality?: RecordingQuality }) {
+function LinkOptions({ text, closeMenu, defaultQuality }: { text: string; closeMenu?: () => void; defaultQuality?: RecordingQuality }) {
   const box = useRef<HTMLDialogElement>(null);
   const [receive, request] = useState<VideoRequest>();
   const link = parseLink(new URL(text).hash);
@@ -475,21 +475,24 @@ function LinkOptions({ text, inMenu, defaultQuality }: { text: string; inMenu?: 
   const preset = receive ?? defaultQuality;
   const custom = buildLink(text, { ...link, receive: preset });
   return <>
-    <button className={inMenu ? "item" : "quiet small"} data-act="link-options" onClick={() => box.current?.showModal()}>{inMenu ? "Link options…" : "Options…"}</button>
-    <dialog className="board-files" ref={box} onClick={e => e.stopPropagation()}>
+    <button className={closeMenu ? "item" : "quiet small"} data-act="link-options" onClick={() => {
+      request(undefined);
+      box.current?.showModal();
+    }}>{link.rec ? 'Copy with preset…' : 'Limit incoming video…'}</button>
+    <dialog className="board-files" ref={box} onClose={closeMenu} onClick={e => e.stopPropagation()}>
       <div className="stack">
-        <h2>{link.rec ? 'Recording link' : 'Invitation settings'}</h2>
-        <small>{link.rec ? 'This copy keeps its own preset. Call follows the table’s video quality.'
-          : 'Only this copy changes. Existing links and live sources stay the same.'}</small>
-        <label>Receive video
+        <h2>{link.rec ? 'Copy OBS link with a preset' : 'Limit incoming video for this invitation'}</h2>
+        <small>{link.rec ? 'This copy keeps its preset when the OBS default changes. Choose Call to follow the table’s video quality.'
+          : 'This only limits video received by someone using this copy. It cannot raise call quality or change what they send.'}</small>
+        <label>{link.rec ? 'Video preset' : 'Maximum incoming quality'}
           <select value={preset ?? ''} onChange={e => request(e.target.value as VideoRequest || undefined)}>
             {link.rec ? RECORDING_QUALITIES.map(q => <option key={q.id} value={q.id}>{q.label}</option>) : <>
-              <option value="">Follow game settings</option>
+              <option value="">Follow Call Quality</option>
               {QUALITIES.filter(q => q.id !== 'auto').map(q => <option key={q.id} value={q.id}>Up to {q.label}</option>)}
             </>}
           </select>
         </label>
-        <small>Senders and network conditions can reduce quality. Keep this link private.</small>
+        <small>Other links stay unchanged. Keep this copy private.</small>
         <div className="row end"><button onClick={() => box.current?.close()}>Close</button><CopyButton text={custom} custom /></div>
       </div>
     </dialog>
@@ -515,7 +518,7 @@ function CopyButton({ text, path, custom, obs }: { text: string; path?: boolean;
   return (
     <>
       <button type="button" className="quiet" data-link={path || custom ? undefined : text} data-custom-link={custom ? text : undefined} onClick={copy}>
-        {result?.text === text && result.ok ? 'Copied ✓' : path ? 'Copy path' : obs ? 'Copy OBS link' : 'Copy link'}
+        {result?.text === text && result.ok ? 'Copied ✓' : path ? 'Copy path' : custom ? 'Copy this link' : obs ? 'Copy OBS link' : 'Copy link'}
       </button>
       {result?.text === text && !result.ok && (
         <label className="manual-copy small" role="alert">
@@ -712,7 +715,7 @@ function Players(p: { game: Game; store: Store; readOnly: boolean; session: Sess
                     <button className="quiet" aria-label={`More for ${pl.name}`} onClick={() => setMenu(menu === pl.id ? null : pl.id)}>⋮</button>
                     {menu === pl.id && (
                       <div className="popover down right">
-                        <LinkOptions text={playerLink(base(), game, pl)} inMenu />
+                        <LinkOptions text={playerLink(base(), game, pl)} closeMenu={() => setMenu(null)} />
                         <hr />
                         <button className="item" data-act="new-link" onClick={() => { setAsking({ id: pl.id, what: 'new-link' }); setMenu(null); }}>
                           ↻ Replace personal link…
@@ -793,7 +796,7 @@ function Guests(p: { game: Game; readOnly: boolean; onSave: SaveGame }) {
                   <button className="quiet" aria-label={`More for the ${row.title.toLowerCase()} link`} onClick={() => setMenu(menu === row.id ? null : row.id)}>⋮</button>
                   {menu === row.id && (
                     <div className="popover down right">
-                      <LinkOptions text={guestLink(base(), game, g)} inMenu />
+                      <LinkOptions text={guestLink(base(), game, g)} closeMenu={() => setMenu(null)} />
                       <hr />
                       {/* Behind the menu as on a player's row: it is rare, and it cuts off everyone who has the link. */}
                       <button className="item" data-act="new-guest-link" onClick={() => { setMenu(null); setReplaced(null); setAsking(row.id); }}>
@@ -900,14 +903,14 @@ function ActiveRecordings({ session, game }: { session: Session; game: Game }) {
       <QualityRow<RecordingQuality> key={id} name={'obs-video-' + id} label={'Live · ' + label}
         value={mode === 'high' ? undefined : mode} choices={RECORDING_QUALITIES} disabled={false} onPick={apply}
         hint={liveVideo
-          ? <>Until disconnect. <button className="quiet small" onClick={() => apply()}>Restore link settings</button></>
-          : mode === 'high' ? 'The link limits video to High.' : 'Change for this connection only.'} />
+          ? <>Temporary override until disconnect. <button className="quiet small" onClick={() => apply()}>Restore link settings</button></>
+          : mode === 'high' ? 'The link limits video to High.' : 'Override for this connection only.'} />
     );
   })}</>;
 }
 
 /** Full table first, then the optional individual streams and custom source builder. */
-function Recording(p: { game: Game; session: Session | null; readOnly: boolean; open: boolean; onOpen: (open: boolean) => void; onSave: SaveGame }) {
+function Recording(p: { game: Game; session: Session | null; readOnly: boolean; onSave: SaveGame }) {
   const { game } = p;
   const [rec, setRec] = useState<RecChoices>({ show: 'all', names: true, sound: true });
   // Guests get a new ID on every visit, so only the GM and listed players can be picked.
@@ -931,8 +934,9 @@ function Recording(p: { game: Game; session: Session | null; readOnly: boolean; 
   return (
     <>
       <section className="gs-rows" data-section="obs-quality">
-        <QualityRow<RecordingQuality> name="obs-default" label="Default OBS video quality"
-          hint="For links without a preset. Call follows the table’s video quality."
+        <QualityRow<RecordingQuality> name="obs-default" label="OBS video default"
+          hint={defaultQuality === 'call' ? 'Standard OBS links follow Call Quality. Links with a preset keep their own choice.'
+            : 'Standard links follow this setting, even while live. A link with a preset keeps its own choice.'}
           value={defaultQuality} choices={RECORDING_QUALITIES} disabled={p.readOnly}
           onPick={id => void p.onSave({ ...game, recQuality: id === 'best' ? undefined : id })} />
         {features.liveStreamReconfiguration && p.session && <ActiveRecordings session={p.session} game={game} />}
@@ -940,18 +944,14 @@ function Recording(p: { game: Game; session: Session | null; readOnly: boolean; 
       <section className="gs-front" data-section="record-all">
         <div className="gs-front-main">
           <b>Full table</b>
-          <span className="faint small">Video and audio for an OBS Browser Source.</span>
+          <span className="faint small">Add this link as a Browser Source in OBS.</span>
         </div>
         <RecordingActions text={everything} defaultQuality={defaultQuality} fullTable />
       </section>
 
-      <div data-anchor="streams" className="gs-foldbox">
-        <button className="gs-fold-btn" data-act="streams" aria-expanded={p.open} onClick={() => p.onOpen(!p.open)}>
-          <span className="arrow">{p.open ? '▾' : '▸'}</span>
-          <b>Separate streams · {streams.length}</b>
-        </button>
-        {/* Stays in the page while folded, so the choices below are kept. */}
-        <div className="gs-fold-body" hidden={!p.open}>
+      <details data-anchor="streams">
+        <summary className="gs-fold-btn" data-act="streams">Separate streams · {streams.length}</summary>
+        <div className="gs-fold-body">
           <div className="list" data-section="streams">
             {streams.map(st => {
               const url = recordingLink(base(), game, st.choices);
@@ -968,8 +968,8 @@ function Recording(p: { game: Game; session: Session | null; readOnly: boolean; 
               );
             })}
           </div>
-          <div data-section="recording" className="gs-builder">
-            <div className="faint small">Custom OBS source</div>
+          <details data-section="recording" className="gs-builder">
+            <summary>Custom OBS source</summary>
             <div className="rowbox">
               <label className="inline small">Shows
                 <select data-rec-show value={rec.show} onChange={(e) => setRec({ ...rec, show: e.target.value as RecShow })}>
@@ -993,12 +993,15 @@ function Recording(p: { game: Game; session: Session | null; readOnly: boolean; 
               </label>
               <RecordingActions text={link} defaultQuality={defaultQuality} />
             </div>
-          </div>
-          <div className="faint small">Use one full mix or combine individual voices with Music only. Mixing both duplicates audio. Existing links keep their original sound settings.</div>
-          <div className="faint small">In OBS: Sources → + → Browser, paste the link, set the size you record in (for example 1920 × 1080), and tick “Control audio via OBS” to mix its sound.</div>
+          </details>
+          <div className="dim small">Use one full mix or combine individual voices with Music only. Mixing both duplicates audio.</div>
         </div>
-      </div>
-      <div className="set-title">Kept on disk</div>
+      </details>
+      <details className="small dim">
+        <summary>How to set up OBS</summary>
+        <p>In OBS, choose Sources → + → Browser. Paste the link, set your recording size and enable “Control audio via OBS”.</p>
+        <p>Call follows the table’s video quality. Best, Balanced and Low use their own targets. Device limits still apply. Existing links keep their sound settings.</p>
+      </details>
     </>
   );
 }
@@ -1088,9 +1091,9 @@ const AUDIO_WHAT: Record<AudioQuality, string> = {
 };
 
 const PRIORITY_WHAT: Record<Priority, string> = {
-  proportional: 'On a device that set an upload budget, reduce call and OBS video proportionally.',
-  call: 'On a device that set an upload budget, keep call video clearer.',
-  recording: 'On a device that set an upload budget, keep OBS video clearer.',
+  proportional: 'When a device hits its upload limit, reduce call and OBS video by the same percentage.',
+  call: 'When a device hits its upload limit, keep call video clearer.',
+  recording: 'When a device hits its upload limit, keep OBS video clearer.',
 };
 
 /** The most people at the table with which Auto still sends a big tile at full size (from the rule itself, never typed). */

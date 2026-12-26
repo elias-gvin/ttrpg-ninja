@@ -89,6 +89,7 @@ const board = {
     add: { points: [[26, 125], [188, 125]], color: '#2519bd', width: 8, token: 'map-mark' },
   }, 'player'),
   boardOn: true,
+  setBoardReady(ready) { window.boardReady = ready; },
   isGm: true,
   log() {},
   boardHost: { setScene() { window.sceneReports++; }, setView() {} },

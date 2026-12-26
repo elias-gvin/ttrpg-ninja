@@ -17,6 +17,8 @@ export function listing(entries: Entry[]) {
   return { files, older, gone };
 }
 
+export const sameVersion = (local: Version, remote?: Version) => local.hash === remote?.hash;
+
 export const emptyComparison = () => ({
   total: 0, bytes: 0, skipped: [] as string[], older: [] as Entry[],
   conflicts: [] as Conflict[], missing: [] as Version[], gone: [] as Entry[], confirmed: 0,
@@ -40,7 +42,7 @@ export function compareFiles(local: Collection, remote: ReturnType<typeof listin
     const theirs = remote.files.get(name);
     const choice = choices?.get(name);
     if (choice && choice.mine.hash === file.hash && choice.theirs.hash === theirs?.hash) approved.set(name, choice);
-    if (theirs?.hash === file.hash) {
+    if (sameVersion(file, theirs)) {
       result.confirmed++;
       if (bases && bases.get(name) !== file.hash) agreements.set(name, file.hash);
     } else if (theirs && (!bases || (bases.get(name) !== theirs.hash && !approved.has(name)))) {

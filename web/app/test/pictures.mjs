@@ -139,6 +139,9 @@ try {
   await fill(gm, '[data-section=players] form input', 'Ann');
   await submit(gm, '[data-section=players] form input');
   await until('Ann in the list', () => has(gm, '[data-player="Ann"]'));
+  await until('large avatars by default', () => has(gm, '[data-game-big-avatars]:checked'), 10000);
+  await click(gm, '[data-game-big-avatars]');
+  await until('small avatars selected', () => has(gm, '[data-game-big-avatars]:not(:checked)'), 10000);
   const annLink = await attr(gm, '[data-player="Ann"] [data-link]', 'data-link');
   await click(gm, '[data-act=start-session]');
   await until('GM at the table', async () => (await attr(gm, '.table', 'data-phase')) === 'in', 30000);
