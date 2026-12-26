@@ -50,7 +50,7 @@ export function LocationChoice({ storage, session, done }: { storage: PersonalFi
       <button className={storage.canPick ? '' : 'primary'} data-act="files-browser" disabled={storage.busy || storage.inBrowser}
         onClick={() => void choose('browser')}>{storage.inBrowser ? 'Using browser storage' : 'Use this browser'}</button>
       <span className="small dim">Clearing site data can erase browser files and pending copies. Download important files for safekeeping.</span>
-      {!storage.host && session.files.backup && <span className="small">On a new device? Choose a location first, then use Recover files to check for GM backups.</span>}
+      {!storage.host && session.files.backup && <span className="small">On a new device? Choose a location, then select Restore from GM backup.</span>}
       {storage.error && <div className="bad-text" role="alert">{storage.error}</div>}
       {storage.host && <button className="quiet" disabled={storage.busy} onClick={() => done(false)}>Cancel</button>}
       {change && <StorageDialog change={change} current={storage.location} cancel={() => setChange(undefined)} done={() => done(true)} />}
@@ -161,7 +161,7 @@ export function BackupOptions({ session }: { session: Session }) {
   const summary = backup.summary;
   const checkOnly = !backup.canUpload;
   return <details className="file-options backup-options" data-backup open>
-    <summary>Recover files · {summary}</summary>
+    <summary>Restore from GM backup · {summary}</summary>
     <BackupChoice session={session} />
     {conflicts.map(c => <div key={c.name} className="backup-choice" data-backup-conflict={c.name}>
       <b>{c.name} has two different versions</b>

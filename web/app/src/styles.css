@@ -1032,9 +1032,9 @@ details.media-settings > * + * { margin-top: 8px; }
 .files-wide .files-body { flex-direction: row; }
 .files-col { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .files-wide .files-col { flex: 0 0 320px; width: 320px; min-width: 0; max-width: 45%; border-right: 1px solid var(--line); }
-.files-own { display: flex; align-items: baseline; gap: 8px; padding: 6px 16px 0; }
-.files-own span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.files-own button { flex: none; font-size: inherit; padding: 2px; }
+.files-own { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 6px 16px 0; }
+.files-own span { flex-basis: auto; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.files-own button { font-size: inherit; padding: 2px 0; }
 .files-sub:has(.files-backed) { white-space: normal; }
 .files-backed { display: inline-block; white-space: nowrap; margin-left: 6px; color: var(--good); font-weight: 600; }
 .files-more { padding: 8px 6px 2px; font-size: 12px; }

@@ -26,7 +26,7 @@ Small touch screens default to on. Larger screens default to off. This browser r
 
 Save open notes first. Open your personal link on the new device and choose **Continue here** if the old device is connected. You can play immediately. Files, unfinished drafts and pending sends stay on the original device.
 
-Open **Files** when you need a sheet. Choose where to keep it on this device. While the GM is at the table, use **Recover files** to [restore available copies](files.md#back-up-to-the-gm). Bring anything else over yourself. Waiting won’t move your files.
+Open **Files** when you need a sheet. Choose where to keep it on this device. While the GM is at the table, use **Restore from GM backup** to [restore available copies](files.md#back-up-to-the-gm). Bring anything else over yourself. Waiting won’t move your files.
 
 Use **Away** for a break. The table shows your status and temporarily pauses your camera and microphone. Returning restores your previous state. Someone can ring an away participant, and the GM can call everyone back. A GM's mute can be undone by the player.
 

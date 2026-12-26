@@ -262,7 +262,7 @@ function FilesPanel({ session, size, onSize, onClose, onSettings }: FilesProps) 
                   <button className="quiet bad" data-act="file-delete" onClick={() => {
                     setActions(undefined);
                     setDeleting(f.name);
-                  }}>Remove…</button>
+                  }}>Delete…</button>
                 </div>
               )}
             </>
@@ -270,12 +270,14 @@ function FilesPanel({ session, size, onSize, onClose, onSettings }: FilesProps) 
         </div>
         {sharing === f.name && opened?.name !== f.name && !kept && <SendCopy session={session} name={f.name} close={() => setSharing(undefined)} />}
         {deleting === f.name && opened?.name !== f.name && !kept && (
-          <div className="files-confirm" data-files-confirm="delete">
-            Remove “{f.name}” from this device?{' '}
-            <button className="quiet bad" data-act="file-delete-ok" onClick={() => { setDeleting(null); void run(() => workspace.fileDelete(f.name), f.name); }}>Remove from this device</button>{' '}
-            <button className="quiet" onClick={() => setDeleting(null)}>Keep</button>
-            <div className="small dim">The file moves to “removed-files”. Other devices keep their copies.
-              {backup?.canUpload && ' The next backup can move the GM’s copy to Deleted files for up to 30 days. Another device can back it up again.'}</div>
+          <div className="file-options files-confirm" data-files-confirm="delete">
+            <strong>Delete “{f.name}”?</strong>
+            <div className="small dim">Other devices keep their copies.</div>
+            {backup?.canUpload && <div className="small dim">The GM’s backup may remain recoverable for up to 30 days.</div>}
+            <div className="row end">
+              <button className="quiet" onClick={() => setDeleting(null)}>Cancel</button>
+              <button className="danger-btn" data-act="file-delete-ok" onClick={() => { setDeleting(null); void run(() => workspace.fileDelete(f.name), f.name); }}>Delete file</button>
+            </div>
           </div>
         )}
         {!boardLocked && boarding === f.name && (
@@ -299,7 +301,7 @@ function FilesPanel({ session, size, onSize, onClose, onSettings }: FilesProps) 
           <span className="grow">{session.files.personal.location}</span>
           {backup && onSettings && <button className="quiet" data-act="recover-files" disabled={!!storageBlocked}
             title={storageBlocked || 'Choose files to restore from the GM'} onClick={() => onSettings('recovery')}>
-            Recover files ›
+            Restore from GM backup ›
           </button>}
         </div>
       )}
@@ -321,7 +323,7 @@ function FilesPanel({ session, size, onSize, onClose, onSettings }: FilesProps) 
         {!!backup?.refused.size && !backup.error && <div role="status" className="small bad-text">{backup.status}</div>}
         {backup && (!!backup.missing.length || !!backup.conflicts.length) &&
           <div className="small dim" role="status">{backup.conflicts.length
-            ? 'Some files differ from the GM backup. Review them in Recover files.'
+            ? 'Some files differ. Select Restore from GM backup to compare versions.'
             : 'The GM has files missing from this device.'}</div>}
         {backup?.canUpload && backup.paused && <button className="quiet" data-act="backup-now" onClick={() => backup.backUpNow()}>Back up now</button>}
         <Outbox session={session} />
