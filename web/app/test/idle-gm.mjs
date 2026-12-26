@@ -943,6 +943,46 @@ try {
   assert.deepEqual(errors, []);
   console.log('The GM can copy the workspace, reload and switch back without copying unrelated files.');
 
+  // Every invitation carries the GM's public key. The game file alone opens the game on another machine.
+  const param = (url, name) => new URLSearchParams(new URL(url).hash.slice(1)).get(name);
+  const pin = param(invitation, 'pin');
+  assert.match(pin, /^[\w-]{87}$/);
+  const sharedLinks = (await page.$$eval('[data-link]', els => els.map(el => el.dataset.link))).filter(url => url.includes('guest='));
+  assert.deepEqual([...new Set(sharedLinks.map(url => param(url, 'guest')))].sort(), ['guest', 'rec', 'watch']);
+  for (const url of sharedLinks) assert.equal(param(url, 'pin'), pin);
+  await act('move-game');
+  const folder = await page.$eval('[data-section=move] code', el => el.innerText);
+  await page.evaluate(() => {
+    window.savedFiles = [];
+    HTMLAnchorElement.prototype.click = function () { window.savedFiles.push({ name: this.download, url: this.href }); };
+  });
+  await act('save-game-file');
+  await page.waitForFunction(() => window.savedFiles.length === 1);
+  const gameFile = await page.evaluate(async () => ({ name: window.savedFiles[0].name, text: await (await fetch(window.savedFiles[0].url)).text() }));
+  const savedGame = JSON.parse(gameFile.text);
+  assert.equal(gameFile.name, 'game.json');
+  assert.equal(folder, `games/${savedGame.id}/`);
+  assert.equal(savedGame.access.pin, pin);
+  const machine = await browser.createBrowserContext();
+  const other = await localPage(features, machine);
+  await other.goto(base + '#store=test&fake=1');
+  await other.waitForSelector('[data-section=storage]');
+  await other.evaluate(async (id, text) => {
+    const root = await (await navigator.storage.getDirectory()).getDirectoryHandle('table-test', { create: true });
+    const dir = await (await root.getDirectoryHandle('games', { create: true })).getDirectoryHandle(id, { create: true });
+    const out = await (await dir.getFileHandle('game.json', { create: true })).createWritable();
+    await out.write(text);
+    await out.close();
+  }, savedGame.id, gameFile.text);
+  await other.reload();
+  await other.waitForSelector(player, { visible: true });
+  assert.equal(await other.$eval(player, el => el.dataset.link), invitation);
+  await (await other.waitForSelector('[data-act=start-session]:enabled')).click();
+  await other.waitForSelector('.table[data-session=active]');
+  await machine.close();
+  assert.deepEqual(errors, []);
+  console.log('Guest, spectator and OBS links carry the GM’s key. The saved game file opens the same game, with the same links, on another machine.');
+
   // A game saved by a newer app is shown, not played or changed. Other games stay usable.
   await page.evaluate(async () => {
     const games = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('table-test')).getDirectoryHandle('games');

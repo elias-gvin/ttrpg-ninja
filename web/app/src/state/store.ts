@@ -585,6 +585,17 @@ export class Store {
     };
   }
 
+  /**
+   * The game's file as saved: its people, its links and every key behind them.
+   * On another machine this file alone opens the game as its GM.
+   */
+  async gameFile(gameId: string): Promise<File> {
+    return this.inTurn(async () => {
+      const games = await this.root.getDirectoryHandle('games');
+      return (await (await games.getDirectoryHandle(gameId)).getFileHandle('game.json')).getFile();
+    });
+  }
+
   /** The text of a session's log, or '' when there is none. */
   async readLog(gameId: string, file: string): Promise<string> {
     await this.flushLogs();

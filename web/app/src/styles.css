@@ -946,6 +946,9 @@ button.quiet.gs-files-btn[aria-expanded=true] { color: var(--accent); }
 .gs-actions button { border-radius: 8px; padding: 8px 16px; }
 .gs-ask { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: var(--raised); border-radius: 8px; padding: 10px 14px; }
 .gs-ask input.grow { flex: 1; min-width: 200px; }
+.gs-move { display: grid; gap: 14px; background: var(--raised); border-radius: 8px; padding: 12px 14px; }
+.gs-move p { margin: 4px 0 6px; }
+.gs-move > p { margin: 0; }
 .gs-card .set input.gm-name { font-weight: 600; }
 .warn-text { color: var(--bad); }
 

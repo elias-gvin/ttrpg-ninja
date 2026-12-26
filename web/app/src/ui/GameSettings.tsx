@@ -19,6 +19,7 @@ import { listDevices, type Devices } from '../rtc/media';
 import { AUDIO_KBPS, audioQuality, BIG_TILE_PX, bigTileFull, QUALITIES, RECORDING_QUALITIES, type RecordingQuality, type AudioQuality, type Quality, type VideoRequest } from '../rtc/quality';
 import type { Session } from '../state/session';
 import { folderAccessSupported, type Store } from '../state/store';
+import { download } from './download';
 import { BASES, READY_TINTS, tintOf } from './colors';
 import type { LayoutPref } from './layout';
 import { useLiveDevices } from './liveDevices';
@@ -227,7 +228,7 @@ export function GameSettings(p: Props) {
               </Card>
 
               <Card id="game">
-                <WholeGame key={game.id} game={game} readOnly={readOnly} live={liveHere} onSave={p.onSave} onReset={() => p.onResetLinks(game)} onRemove={() => setRemoving(true)} />
+                <WholeGame key={game.id} game={game} store={store} readOnly={readOnly} live={liveHere} onSave={p.onSave} onReset={() => p.onResetLinks(game)} onRemove={() => setRemoving(true)} />
               </Card>
             </>
           )}
@@ -1281,8 +1282,8 @@ function Look(p: { game: Game; readOnly: boolean; tableOpen: boolean; onSave: Sa
  * Rename, reset all links, remove: three buttons as on the board, each asking first.
  * A game is not renamed or removed while its table is open: the links in use carry the name.
  */
-function WholeGame(p: { game: Game; readOnly: boolean; live: boolean; onSave: SaveGame; onReset: () => Promise<boolean>; onRemove: () => void }) {
-  const [mode, setMode] = useState<'rename' | 'reset' | null>(null);
+function WholeGame(p: { game: Game; store: Store; readOnly: boolean; live: boolean; onSave: SaveGame; onReset: () => Promise<boolean>; onRemove: () => void }) {
+  const [mode, setMode] = useState<'rename' | 'reset' | 'move' | null>(null);
   const [name, setName] = useState(p.game.name);
   const [done, setDone] = useState(false);
   if (p.readOnly) return <div className="faint small">This game is read-only here.</div>;
@@ -1290,6 +1291,7 @@ function WholeGame(p: { game: Game; readOnly: boolean; live: boolean; onSave: Sa
     <>
       <div className="gs-actions">
         <button data-act="rename-game" disabled={p.live} title={p.live ? 'Leave the table first' : undefined} onClick={() => { setName(p.game.name); setMode(mode === 'rename' ? null : 'rename'); }}>Rename game…</button>
+        <button data-act="move-game" aria-expanded={mode === 'move'} onClick={() => setMode(mode === 'move' ? null : 'move')}>Move to another machine…</button>
         <button className="danger-btn" data-act="reset-links" onClick={() => { setMode('reset'); setDone(false); }}>Reset all links…</button>
         <button className="danger-btn" data-act="remove-game" disabled={p.live} title={p.live ? 'Leave the table first' : undefined} onClick={p.onRemove}>Remove game…</button>
       </div>
@@ -1311,7 +1313,42 @@ function WholeGame(p: { game: Game; readOnly: boolean; live: boolean; onSave: Sa
           <button className="danger-btn solid" data-act="reset-links-yes" onClick={() => void p.onReset().then(saved => { setMode(null); setDone(saved); })}>Reset all links</button>
         </div>
       )}
+      {mode === 'move' && <MoveGame game={p.game} store={p.store} />}
       {done && <div className="small set-enforced">Done. Every link is new: copy them again and send them out.</div>}
     </>
+  );
+}
+
+/**
+ * How to take a game to another machine (GM, 2026-12-26). The app moves nothing by itself:
+ * the game is plain files, and the keys behind every link are in game.json.
+ */
+function MoveGame({ game, store }: { game: Game; store: Store }) {
+  const [failed, setFailed] = useState('');
+  const folder = `games/${game.id}/`;
+  const save = async () => {
+    setFailed('');
+    try {
+      download(await store.gameFile(game.id), 'game.json');
+    } catch (e) {
+      setFailed(`Could not read the game file: ${(e as Error)?.message || String(e)}`);
+    }
+  };
+  return (
+    <div className="gs-move" data-section="move">
+      <p>Use one machine at a time: leave the table here before you open the game there. Links you have sent keep working on both.</p>
+      <div>
+        <b>The whole game</b> <span className="dim">· people, links, files, board and log</span>
+        <p>Copy this folder from your workspace <span className="mono">{store.folderName}/</span> into <span className="mono">games/</span> of the workspace on the other machine.</p>
+        <div className="gs-path"><code>{folder}</code><CopyButton text={folder} path /></div>
+      </div>
+      <div>
+        <b>Only the GM’s access</b> <span className="dim">· people and links, without files, board and log</span>
+        <p>Save the game file. On the other machine put it into the workspace as <span className="mono">{folder}game.json</span>, then reload the page.</p>
+        <div className="gs-actions"><button data-act="save-game-file" onClick={() => void save()}>Save game.json</button></div>
+        <p className="small dim">Whoever has this file can run this game as the GM, so keep it private. If you change people or links there, bring the file back the same way.</p>
+        {failed && <p role="alert" className="warn-text">{failed}</p>}
+      </div>
+    </div>
   );
 }
