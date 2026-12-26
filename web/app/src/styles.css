@@ -542,7 +542,9 @@ body.resizing { cursor: col-resize; user-select: none; }
 .rec-note { margin: auto; }
 
 /* "Report a problem" (N8): one quiet line at the bottom of Settings and Game settings. */
-.report { padding: 6px 2px; }
+.report { padding: 6px 2px; display: flex; flex-wrap: wrap; gap: 2px 14px; align-items: baseline; }
+.report .credit { color: var(--dim); }
+.report .credit a { color: var(--accent); }
 .report button.quiet { padding: 0 2px; font-size: inherit; }
 /* The report form in the middle (GM, 2026-12-18 12:36). Above everything at the table, files and pictures included. */
 .overlay[data-report-overlay] { z-index: 60; }

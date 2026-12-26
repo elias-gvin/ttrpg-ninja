@@ -25,6 +25,8 @@ export function ReportProblem({ role, to = FEEDBACK_EMAIL }: { role: string; to?
     <div className="report faint small" data-report>
       <button ref={opener} className="quiet" data-act="report-problem" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>Report a problem</button>
       {open && createPortal(<ReportForm role={role} to={to} onClose={close} />, document.body)}
+      {/* Credit where the settings end, for the GM and the players alike: the calls are not our work. */}
+      <span className="credit" data-credit>Calls run on the <a href="https://github.com/steveseguin/ninjasdk" target="_blank" rel="noopener noreferrer">VDO.Ninja SDK</a></span>
     </div>
   );
 }

@@ -58,6 +58,7 @@ export function renderPage({ page, article, navigation, root, articlePath }) {
       <a href="${root}${page.slug}.md">Markdown</a>
       <a href="${root}../llms.txt">llms.txt</a>
       <a href="${root}../llms-full.txt">Full guide in Markdown</a>
+      <span class="credit">Calls run on the <a href="https://github.com/steveseguin/ninjasdk" rel="noopener noreferrer">VDO.Ninja SDK</a></span>
     </footer>
   </main>
   <nav class="contents" aria-label="On this page">

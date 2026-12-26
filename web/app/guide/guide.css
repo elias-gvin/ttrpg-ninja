@@ -1,41 +1,42 @@
+/* The colours of the app itself (src/styles.css): the same greys, blue in light and amber in dark. */
 :root {
   color-scheme: light;
-  --page: #fcfcfa;
-  --surface: #f3f5ef;
-  --text: #192620;
-  --muted: #495b51;
-  --line: #d7dfd8;
-  --accent: #13644b;
-  --focus: #13775b;
-  --active: #e2efe7;
-  --shadow: #11291b25;
+  --page: #eceef2;
+  --surface: #f7f8fa;
+  --text: #14161b;
+  --muted: #454a54;
+  --line: #d2d6de;
+  --accent: #1955bb;
+  --focus: #1955bb;
+  --active: #e3e6eb;
+  --shadow: #1419232e;
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --page: #151e1a;
-  --surface: #1d2923;
-  --text: #edf4ee;
-  --muted: #b4c6b8;
-  --line: #36493e;
-  --accent: #a2dcbd;
-  --focus: #a2dcbd;
-  --active: #273f33;
-  --shadow: #080e0b66;
+  --page: #15161a;
+  --surface: #1b1c21;
+  --text: #e8e6e3;
+  --muted: #a3a7b0;
+  --line: #2e313a;
+  --accent: #e0a64a;
+  --focus: #e0a64a;
+  --active: #24262d;
+  --shadow: #00000080;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --page: #151e1a;
-    --surface: #1d2923;
-    --text: #edf4ee;
-    --muted: #b4c6b8;
-    --line: #36493e;
-    --accent: #a2dcbd;
-    --focus: #a2dcbd;
-    --active: #273f33;
-    --shadow: #080e0b66;
+    --page: #15161a;
+    --surface: #1b1c21;
+    --text: #e8e6e3;
+    --muted: #a3a7b0;
+    --line: #2e313a;
+    --accent: #e0a64a;
+    --focus: #e0a64a;
+    --active: #24262d;
+    --shadow: #00000080;
   }
 }
 
@@ -224,6 +225,7 @@ footer {
   border-top: 1px solid var(--line);
   font-size: .88rem;
 }
+footer .credit { margin-left: auto; color: var(--muted); }
 dialog {
   width: min(36rem, calc(100% - 1.5rem));
   max-height: 76dvh;
@@ -235,7 +237,7 @@ dialog {
   background: var(--page);
   box-shadow: 0 1rem 3rem var(--shadow);
 }
-dialog::backdrop { background: #10191480; }
+dialog::backdrop { background: #0e0f1280; }
 .search-title { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
 .search-title h2 { margin: 0; font-size: 1.3rem; }
 dialog input { width: 100%; margin-top: 1rem; padding: .65rem .8rem; }
