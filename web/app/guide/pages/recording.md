@@ -7,7 +7,7 @@
 3. Start the session. The source waits while the table is idle and then follows the GM's board view. Record a short test with each voice, the music and a board or screen change.
 4. Stop the test and play the actual file. Check voices, music level, sync, map edges and names. The OBS source receives media. OBS's recording control writes the video file.
 
-A recording link is sensitive. Use **Reset recording links** if one leaks. The automated source has no chat, own microphone or camera, and no effect on the session's expiry timer.
+A recording link is sensitive. Use **Reset recording links** if one leaks. A source that shows **This recording link could not confirm the GM's page** needs a new link from **Game settings**. The automated source has no chat, own microphone or camera, and no effect on the session's expiry timer.
 
 ## Build a scene from separate feeds
 

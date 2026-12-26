@@ -8,6 +8,8 @@
 
 Check that you have the latest personal link for your seat. Guests and spectators wait for the session, and GM approval may be enabled. An already open seat may ask you to confirm takeover. If camera or mic permission is denied, use your browser's site controls to change it, then reload. Use HTTPS for a remote game. A loopback link works only on the host computer.
 
+If the table says **The GM's page could not be confirmed with your invitation**, the page that answers as the GM does not hold this game's key. Ask the GM for a new link. As GM, this happens after the game was created again or restored without its `game.json`. [Move a game to another machine](game-master.md#move-a-game-to-another-machine)
+
 Check [Low bandwidth mode](players.md#low-bandwidth-mode) at the top of the table or under **My settings → This device**. Turn it off and use the camera control to start video, or leave it on and play with voice and the board. If you cannot choose a folder on your browser, use browser storage as a player. The GM needs a desktop browser with folder access.
 
 ## Music plays but no one hears it

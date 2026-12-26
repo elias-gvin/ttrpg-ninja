@@ -10,7 +10,7 @@ Nothing here is decided by this page. Write the answer under each item. Then mov
 | --- | --- | --- | --- |
 | 1 | Seats are checked, the GM was not | A principle, not urgent | Mostly fixed on `fix/review-c906c03` |
 | 2 | Feature flags are on | Yes | Open |
-| 3 | Who is “the group” | Yes | Open |
+| 3 | Who is “the group” | No | Built on `feat/gm-check-shared-links` |
 | 4 | Updates come from the development site | Before the first stable release | Reminder |
 | 5 | The release flow was never run | Before the first stable release | Reminder |
 | 6 | Storage rules for copies | Two details | Mostly settled on 26 December |
@@ -74,7 +74,7 @@ Proposed rule: a flag may be on at the development site to be tried. Before a re
 
 **Example.** The GM posts a spectator link in a Discord channel. Someone there opens a page under the GM’s ID while the GM is away. Every spectator’s page believes it is the GM. It can show them a board and send them a roster.
 
-**Where it stands.** Open. Personal links are protected since the fix in item 1. The other three kinds are not.
+**Where it stands.** Built on the branch `feat/gm-check-shared-links` on 26 December, as choice B. Guest, spectator and OBS links now carry the GM’s public key and ask for the same proof as personal links. A link copied earlier still works without the check.
 
 **What to decide.** Are guests and spectators trusted friends?
 
@@ -85,7 +85,7 @@ Proposed rule: a flag may be on at the development site to be tried. Before a re
 
 **Discussion, 26 December.** The GM agrees in general but does not want a unique link for each guest. B does not need that. The GM’s public key is the same for everybody, so it goes into the one shared guest link, the one spectator link and each OBS link. Guests still share one link, and the GM still approves each visit as today. Links copied before the change keep working without the check, like old personal links do. To get the check, the GM copies the links once more. The only real work is pasting the new addresses into OBS sources.
 
-**Your answer:**
+**Your answer:** Protect the GM for OBS links and for guest and spectator links in the same way, but only if it adds no work for either side, such as copying a recording link every time (GM, 26 December 2026). Built that way: the key is the same for the life of the game.
 
 ## 4. Updates come from the development site
 

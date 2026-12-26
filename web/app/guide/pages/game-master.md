@@ -11,6 +11,8 @@ Choose a workspace folder to store games, invitations, GM files, boards and logs
 
 In **People**, **Disconnect from table** lets the same player rejoin. Replace a personal link to invalidate the old link and keep the seat. Removing the seat retires it. Reset links in the relevant settings section if a shared link leaks. Revocation applies when the new access settings reach the table. [Privacy & Security](privacy.md)
 
+Every link also lets its page check that it talks to your page and to nobody who took your place while you were away. You do nothing for this. A guest, spectator or OBS link copied before this check existed still works without it. Copy it once more to protect it.
+
 ## Start, leave and end
 
 1. Use **Join table** for the call, chat and public dice before play. As soon as you choose **Start session**, the same table gains access to active-session features.
@@ -28,5 +30,16 @@ Choose **Show → Prepare board privately**, or check **Board controls → Hide 
 Change your own layout, scale and appearance in **Settings** at the table. The GM can enforce a game theme in **Game settings → Appearance**, including colors and big avatars. An enforced theme applies to the game while your personal preference remains saved. Camera, mic, speakers and personal music volume belong to the browser on that device. A name and avatar belong to the game.
 
 To move a workspace, choose **Leave table** to disconnect the GM, then choose **Workspace → Change folder…**. Choose **Copy existing files** to keep games and their contents in a new empty folder. Choose **Switch without copying** to open another workspace as it stands. Back up the folder before moving important games.
+
+## Move a game to another machine
+
+**Game settings → Game → Move to another machine…** shows both ways and the exact folder name. The app does not move anything by itself. The other machine needs a Chromium-based browser with a workspace folder.
+
+- **The whole game.** Copy the folder `games/<game id>/` from your workspace into `games/` of the workspace on the other machine. This brings people, links, files, the board and logs.
+- **Only the GM's access.** Choose **Save game.json**. On the other machine put the file into the workspace as `games/<game id>/game.json` and reload the page. This brings people and links. Files, the board and logs stay behind.
+
+The links you have sent keep working on both machines, because the keys behind them are in `game.json`. Do not create the game again on the other machine. A new game has new keys, and every link you sent stops working.
+
+Use one machine at a time. Choose **Leave table** on the first before you open the game on the second. If you add, remove or re-invite people on one machine, take `game.json` back to the other. Whoever has that file can run the game as the GM, so keep it private.
 
 [Publish a board](board.md) · [Share music](music.md) · [Record a session](recording.md)
