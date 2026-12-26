@@ -176,21 +176,62 @@ These rows preserve the later conversation, including changes to older wishes. L
 | F04 | Replaced | GM browsing player documents or dropping a file directly into another folder → administrative metadata only and explicit Send a copy. Trust does not require opening others’ work casually. | [Files](decisions.md#files) |
 | F05 | Keep | Anyone with a permanent seat including GM can send independent copies to one or many. Persist offline deliveries on the sending device until both ends overlap. Show pending delivery. | [Delivery](decentralization.md#send-a-copy) |
 | F06 | Later | Automatically updated shared rules, lore and sheets would help. Independent copies first. No coediting or GM edits to someone else’s original. | [Files](decisions.md#files) |
-| F07 | Out | Switched off by F13 on 26 December 2026. Was Keep. The GM stores copies for others by default. Permanent players sync their own files by default. Keep the two switches independent and respect saved choices. Never assume a backup exists. | [Modes](decentralization.md#optional-file-synchronization) |
-| F08 | Out | Switched off by F13 on 26 December 2026. Was Keep. Simple phone sync settings. Sync the player's own files by default, respect available traffic and storage. Target Linux, macOS, Windows, iOS and Android. | [Phone controls](decentralization.md#phone-controls) |
-| F09 | Keep | Exclude credentials, settings, log archives, snapshots and unrelated metadata. Isolate other people’s replicas from normal browsing, export, search and LLM agents. Protection method open under the trust model. | [Boundaries](decentralization.md#storage-trust-and-agents) |
-| F10 | Open | Snapshot depth, replica quotas, encryption, expiration, mobile volunteering and handling divergent edits. Keep unavailable distinct from empty. The replica questions wait for F14. | [Questions](decisions.md#remaining-questions) |
+| F07 | Replaced | → F17, backup to the GM only. Switched off by F13 on 26 December 2026. Was Keep. The GM stores copies for others by default. Permanent players sync their own files by default. Keep the two switches independent and respect saved choices. Never assume a backup exists. | [Modes](decentralization.md#optional-file-synchronization) |
+| F08 | Replaced | → F17. A phone backs up to the GM like any other device. Switched off by F13 on 26 December 2026. Was Keep. Simple phone sync settings. Sync the player's own files by default, respect available traffic and storage. Target Linux, macOS, Windows, iOS and Android. | [Phone controls](decentralization.md#phone-controls) |
+| F09 | Keep | Exclude credentials, settings, log archives, snapshots and unrelated metadata. Isolate other people’s replicas from normal browsing, export, search and LLM agents. Protection method open under the trust model. Under F17 copies sit in the GM’s folder, and rules 3 and 8 carry this wish. | [Boundaries](decentralization.md#storage-trust-and-agents) |
+| F10 | Open | Snapshot depth, replica quotas, encryption, expiration, mobile volunteering and handling divergent edits. Keep unavailable distinct from empty. F17 answers encryption (none), expiration (30 days after deletion) and divergent edits (the person decides). Snapshot depth and phone data use stay open. | [Questions](decisions.md#remaining-questions) |
 
-### Peer sync switched off on 26 December 2026
+### File backup: from peer sync to backup to the GM
 
-The GM read the rules of peer sync as the code has them and found them confusing. It is a one-way backup of each seat’s files onto other browsers, not sync between a person’s computers. The [review of c906c03](review-c906c03.md) lists the storage questions it left open.
+26 December 2026. This section replaces the plan in F07–F10. It says what is decided, what is parked and why.
+
+**How the idea changed**
+
+| Step | Idea | Why it changed |
+| --- | --- | --- |
+| 1 | Full decentralization. Any permanent seat can store copies for the others, so files survive without a central point (F07–F10). On 20 December both defaults were switched on. | |
+| 2 | Switch it off (F13) and consider removing it (F14). | The GM read the rules as the code has them and could not predict them. It was a one-way backup onto other browsers, called sync. A deleted or renamed file stayed on other browsers for good and kept being offered back. One refused file blocked every file after it. A bad edit replaced the good copy within seconds. |
+| 3 | Backup to the GM (F17). | The GM: full decentralization was inconsistent. The GM is already the central point for admission, the roster, the board and the logs. Some decentralization stays, for calls and for playing without the GM. Files get one place, the GM. |
+
+**Wishes**
 
 | ID | Status | Wish and reason | Acceptance check |
 | --- | --- | --- | --- |
-| F13 | Keep | Switch peer sync off for now with the `peerSync` flag. Keep Send a copy (F05), so people can still exchange files. Tell everyone plainly that their files are not backed up anywhere. | With the flag off, no sync panel is shown and no copies travel. The GM’s file settings, a player’s first storage choice and a player’s **Files & Storage** each say “Your files are not backed up anywhere” and name the place. Send a copy works as before. |
-| F14 | Open | Consider removing peer sync completely, code included. **Reasons.** Its rules are hard to explain. A deleted or renamed file stays on other browsers for good and keeps being offered back. One refused file blocks every file after it for that peer. A bad edit replaces the good copy within seconds, so it protects only against a lost device. Copies are readable by whoever stores them. Quotas, pruning, encryption and expiry (F10) all stay open while it exists. Removal deletes about 570 lines, one message type and one settings panel. | Decide between removal and repair. Before removal, restore anything a tester still needs from another browser, then delete the stored copies there. If it is repaired instead: deleted files leave other browsers after a grace period, a refused file is skipped, and the name says backup, not sync. |
-| F15 | Open | Optional, needs consideration. Let a person name a cloud drive such as Google Drive as the place for their files, the GM’s workspace included. It would give a real backup and the same files on several computers without peer copies. **To consider.** The app has no backend, so each provider needs its own sign-in and browser access. A desktop sync client that mirrors an ordinary folder may already do this with no code. Two computers writing one workspace, offline play and what the provider can read all need answers. | A written comparison of “choose a folder your cloud client already syncs” against a built-in provider, before any code. |
+| F13 | Keep | Switch peer sync off for now with the `peerSync` flag. Keep Send a copy (F05), so people can still exchange files. Tell everyone plainly that their files are not backed up anywhere. Done on `feat/peer-sync-off`. The flag stays off until F17 is built. | With the flag off, no sync panel is shown and no copies travel. The GM’s file settings, a player’s first storage choice and a player’s **Files & Storage** each say “Your files are not backed up anywhere” and name the place. Send a copy works as before. |
+| F14 | Replaced | Remove peer sync completely, code included → repair it as backup to the GM (F17). The reasons for removal were the faults in step 2. F17 answers each of them with a rule. | See F17. |
+| F17 | Keep | **Backup to the GM.** A permanent player’s files are copied to the GM, and only to the GM. Players no longer store copies for each other. A player who moves to another machine gets the files back from the GM. | The rules below hold. A player can explain what happens to a deleted file, an edited file and a full store. |
+| F18 | Later | **Parked.** Automatic two-way sync between one player’s devices. It needs deletions to travel between devices, or the second device uploads again what the first one deleted. Restore all (F17) already covers moving to another machine. One active device per seat keeps this manageable later. | Not planned. Reopen only if Restore all proves not enough in play. |
+| F15 | Open | Optional, needs consideration. Let a person name a cloud drive such as Google Drive as the place for their files. Under F17 this matters most for the GM, whose own files have no backup. **To consider.** The app has no backend, so each provider needs its own sign-in and browser access. A desktop sync client that mirrors an ordinary folder may already do this with no code. Two computers writing one workspace, offline play and what the provider can read all need answers. | A written comparison of “choose a folder your cloud client already syncs” against a built-in provider, before any code. |
 | F16 | Keep | A person whose files live in the browser must be able to export them, all at once. Browser storage disappears with the site data, and a phone cannot choose a folder. | One action in **Files & Storage** saves every file of the seat, with note history, to the device. It works on a phone. The no-backup note (F13) points to it. |
+
+**Rules of F17**
+
+“GM” means the GM decided it on 26 December. “Proposed” means it was suggested in that discussion and not rejected. Confirm the proposed rules before building.
+
+| # | Rule | Source | Why |
+| --- | --- | --- | --- |
+| 1 | Players back up to the GM only. | GM | One place for copies. No question of which player holds which version. |
+| 2 | Copies are ordinary files in the GM’s game folder. No encryption. | GM | Copies live where the storing person’s files live. The group trusts its members. The GM can open the folder and read everything, and that is accepted. |
+| 3 | The GM sees which players back up and how much space each takes. The app gives the GM no way to open or edit those files. | GM | The GM manages disk space. Trust does not mean reading others’ work casually (F04). |
+| 4 | A file its owner deleted stays at the GM for 30 days, then goes. | GM | A mistake can be undone. Dead files stop filling the store. A renamed file would count as a deleted one and a new one (proposed). |
+| 5 | On a conflict the person decides, with an option to take the latest version. | GM | The person knows which version matters. |
+| 6 | The choices are Keep mine, Keep the other and Keep both. The newer version is marked, so taking the latest is one click. It is never automatic. | Proposed | Device clocks can be wrong, and a silent “newest wins” loses work. |
+| 7 | Everything is configurable. A player can switch backup off. The GM can refuse to store. | GM | Nobody is forced to share files or disk space. |
+| 8 | Copies sit in their own folder beside the GM’s files, one subfolder per seat, clearly marked. | Proposed | The GM does not open them by accident. An agent or a search can be pointed at the GM’s own files only. |
+| 9 | Players are told in one sentence that the GM can read backed-up files. | Proposed | Rule 2 must not be a surprise. |
+| 10 | A new device offers **Restore all my files**. | Proposed | It covers moving between machines without F18. |
+| 11 | Backup runs only while the player and the GM are both at the table. The player sees the date of the last backup. | Proposed | There is no server. The app must not claim a copy it did not confirm. |
+| 12 | A file the GM’s page refuses is skipped and named. It does not stop the files after it. | Proposed | Fault found while reading the old rules. |
+| 13 | The GM’s own files have no backup. The no-backup note stays for the GM. | Fact | Nobody stores copies for the GM. F15 is the answer. |
+| 14 | The limit stays 100 MB and 100 files per seat. | Proposed | It was enough once dead files stop counting. The GM sees the use under rule 3. |
+
+**Considered and dropped**
+
+| Idea | Why it was dropped |
+| --- | --- |
+| Players store copies for each other, each where their own files live (folder or browser). | Replaced by rule 1. Only the GM stores, and the GM has a folder. |
+| Encrypt copies with a key from the personal link. | The GM issues the links and could decrypt anyway. Trust is the accepted answer (rule 2). |
+| Keep copies in separate application storage, away from the folder (F09). | Copies in the folder survive a browser reset and travel with the GM’s backup. Rules 3 and 8 keep the intent of F09: no casual reading, no agents by default. |
 
 ## Desktop launcher and engineering preferences
 

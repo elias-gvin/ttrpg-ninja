@@ -8,7 +8,7 @@ The [support backlog](wishes.md#documentation-and-support) includes the approved
 
 [Stabilization on develop](stabilization.ru.md) follows the [review of 25f4201](review-25f4201.ru.md). It covers board recovery, delivery to slow viewers, file restoration, protocol compatibility and the separation of call and chat logic. Check the [release guide](hosting.md) before assuming a change is on either public site.
 
-Peer sync is [switched off for now](wishes.md#peer-sync-switched-off-on-26-december-2026). Its removal (F14), a cloud drive as storage (F15) and export from browser storage (F16) are open.
+Peer sync is switched off. The plan that replaces it is [backup to the GM](wishes.md#file-backup-from-peer-sync-to-backup-to-the-gm) (F17), not yet built. Two-way sync between a player’s devices is parked (F18). A cloud drive as storage (F15) is open and export from browser storage (F16) is wanted.
 
 The [review of c906c03](review-c906c03.md) covers the whole repository. It keeps the first findings, the correction against the GM's recorded decisions and the fixes made on `fix/review-c906c03`.
 
